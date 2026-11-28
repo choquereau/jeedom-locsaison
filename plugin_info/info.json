@@ -1,0 +1,26 @@
+{
+	"id": "locsaison",
+	"name": "Location saisonnière",
+	"pluginVersion": "0.1.0",
+	"description": {
+		"fr_FR": "Pilotez vos logements en location saisonnière à partir de leurs calendriers iCal (Airbnb, Booking...). Le plugin suit les réservations, indique si le logement est occupé et lance vos actions avant l'arrivée, à l'arrivée et au départ des voyageurs."
+	},
+	"licence": "AGPL",
+	"author": "choquereau",
+	"require": "4.2",
+	"category": "organization",
+	"hasDependency": false,
+	"hasOwnDeamon": false,
+	"maxDependancyInstallTime": 0,
+	"language": [
+		"fr_FR"
+	],
+	"compatibility": [
+		"smart",
+		"luna",
+		"atlas",
+		"rpi",
+		"docker",
+		"diy"
+	]
+}

@@ -1,0 +1,18 @@
+services:
+  jeedom:
+    image: jeedom/jeedom:latest
+    container_name: jeedom-locsaison-test
+    environment:
+      - TZ=Europe/Paris
+    volumes:
+      - jeedom_http:/var/www/html
+      - jeedom_db:/var/lib/mysql
+    tmpfs:
+      - /tmp/jeedom
+    ports:
+      - "127.0.0.1:40080:80"
+    restart: unless-stopped
+
+volumes:
+  jeedom_http:
+  jeedom_db:
