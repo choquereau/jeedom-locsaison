@@ -4,6 +4,8 @@ class locsaisonEngine {
 
 	const PURGE_DELAY = 172800;
 	const CANCEL_CONFIRMATIONS = 2;
+	const MAX_AFTER_CHECKOUT = 86400;
+	const MAX_LATENESS = 43200;
 
 	public static function buildStays(array $_calendars, array $_config, $_now) {
 		$tz = new DateTimeZone($_config['timezone']);
@@ -57,6 +59,8 @@ class locsaisonEngine {
 		$initialized = !empty($_options['initialized']);
 		$feedFresh = !empty($_options['feedFresh']);
 		$tz = new DateTimeZone($_options['timezone']);
+		$triggers = (isset($_options['triggers']) && is_array($_options['triggers'])) ? $_options['triggers'] : array();
+		$knownTriggers = (isset($_options['knownTriggers']) && is_array($_options['knownTriggers'])) ? $_options['knownTriggers'] : null;
 		$fire = array();
 
 		$feed = array();
@@ -70,7 +74,10 @@ class locsaisonEngine {
 			if (!is_array($entry) || !isset($entry['stay']['checkout'])) {
 				continue;
 			}
-			$entry += array('prep' => 0, 'arrival' => 0, 'departure' => 0, 'missing' => 0);
+			$entry += array('prep' => 0, 'arrival' => 0, 'departure' => 0, 'missing' => 0, 'custom' => array());
+			if (!is_array($entry['custom'])) {
+				$entry['custom'] = array();
+			}
 			if ($entry['departure'] && $entry['stay']['checkout'] + self::PURGE_DELAY <= $_now) {
 				continue;
 			}
@@ -87,6 +94,9 @@ class locsaisonEngine {
 		foreach ($absent as $key => $entry) {
 			if ($entry['departure']) {
 				$registry[$key] = $entry;
+				if (count($triggers) > 0 && $entry['stay']['checkout'] + self::MAX_AFTER_CHECKOUT + self::MAX_LATENESS > $_now) {
+					$ghosts[$key] = $entry['stay'];
+				}
 				continue;
 			}
 			if ($entry['arrival']) {
@@ -104,6 +114,7 @@ class locsaisonEngine {
 						'arrival' => $entry['arrival'],
 						'departure' => 0,
 						'missing' => 0,
+						'custom' => $entry['custom'],
 					);
 					continue;
 				}
@@ -138,13 +149,21 @@ class locsaisonEngine {
 			}
 			$effective[$index]['prepTs'] = $prepTs;
 			$effective[$index]['ghost'] = isset($ghosts[$stay['key']]);
+			$effective[$index]['customDue'] = array();
+			foreach ($triggers as $trigger) {
+				$due = (($trigger['reference'] == 'checkout') ? $stay['checkout'] : $stay['checkin']) + (int) $trigger['offset'];
+				if ($trigger['reference'] == 'checkin' && $trigger['offset'] < 0 && $previousCheckout !== null && $previousCheckout >= $due) {
+					$due = min($stay['checkin'], $previousCheckout + 60);
+				}
+				$effective[$index]['customDue'][$trigger['id']] = $due;
+			}
 			$previousCheckout = ($previousCheckout === null) ? $stay['checkout'] : max($previousCheckout, $stay['checkout']);
 		}
 
 		foreach ($effective as $stay) {
 			$key = $stay['key'];
 			$known = isset($registry[$key]);
-			$entry = $known ? $registry[$key] : array('stay' => self::snapshot($stay), 'prep' => 0, 'arrival' => 0, 'departure' => 0, 'missing' => 0);
+			$entry = $known ? $registry[$key] : array('stay' => self::snapshot($stay), 'prep' => 0, 'arrival' => 0, 'departure' => 0, 'missing' => 0, 'custom' => array());
 			$changed = false;
 			if ($_now >= $stay['checkout']) {
 				if (($entry['prep'] || $entry['arrival']) && !$entry['departure']) {
@@ -169,6 +188,42 @@ class locsaisonEngine {
 					$changed = true;
 				}
 			}
+			foreach ($triggers as $trigger) {
+				$id = $trigger['id'];
+				$due = $stay['customDue'][$id];
+				$beforeArrival = ($trigger['reference'] == 'checkin' && $trigger['offset'] < 0);
+				$afterDeparture = ($trigger['reference'] == 'checkout' && $trigger['offset'] >= 0);
+				if (!empty($entry['custom'][$id]) && $beforeArrival && !$entry['arrival'] && !$stay['ghost'] && $_now < $due) {
+					unset($entry['custom'][$id]);
+					$changed = true;
+				}
+				if (!empty($entry['custom'][$id]) || $_now < $due) {
+					continue;
+				}
+				$emit = true;
+				if ($afterDeparture) {
+					if (!$entry['prep'] && !$entry['arrival']) {
+						continue;
+					}
+					if ($_now - $due > self::MAX_LATENESS) {
+						$emit = false;
+					}
+				} else {
+					if ($_now >= $stay['checkout'] || ($stay['ghost'] && !$entry['arrival'])) {
+						continue;
+					}
+				}
+				if (!$initialized) {
+					$emit = $emit && $beforeArrival && $stay['checkin'] > $_now;
+				} elseif ($knownTriggers !== null && !in_array($id, $knownTriggers)) {
+					$emit = false;
+				}
+				$entry['custom'][$id] = $_now;
+				$changed = true;
+				if ($emit) {
+					$fire[] = array('type' => 'custom', 'trigger' => $id, 'ts' => $due, 'stay' => self::snapshot($stay));
+				}
+			}
 			if ($known || $changed) {
 				$registry[$key] = $entry;
 			}
@@ -177,7 +232,7 @@ class locsaisonEngine {
 		if (!$initialized) {
 			$kept = array();
 			foreach ($fire as $event) {
-				if ($event['type'] == 'prep' && $event['stay']['checkin'] > $_now) {
+				if ($event['type'] == 'custom' || ($event['type'] == 'prep' && $event['stay']['checkin'] > $_now)) {
 					$kept[] = $event;
 				}
 			}
@@ -185,8 +240,14 @@ class locsaisonEngine {
 		}
 		usort($fire, array('locsaisonEngine', 'compareEvents'));
 
+		$known = array();
+		foreach ($triggers as $trigger) {
+			$known[] = $trigger['id'];
+		}
+
 		return array(
 			'registry' => $registry,
+			'knownTriggers' => $known,
 			'fire' => $fire,
 			'stays' => $effective,
 			'state' => self::state($effective, $_now, $tz),
@@ -232,7 +293,7 @@ class locsaisonEngine {
 	}
 
 	private static function snapshot(array $_stay) {
-		unset($_stay['prepTs'], $_stay['ghost']);
+		unset($_stay['prepTs'], $_stay['ghost'], $_stay['customDue']);
 		return $_stay;
 	}
 
@@ -268,7 +329,7 @@ class locsaisonEngine {
 	}
 
 	private static function compareEvents($_a, $_b) {
-		$rank = array('cancel' => 0, 'departure' => 1, 'prep' => 2, 'arrival' => 3);
+		$rank = array('cancel' => 0, 'departure' => 1, 'prep' => 2, 'arrival' => 3, 'custom' => 4);
 		if ($_a['ts'] == $_b['ts']) {
 			return $rank[$_a['type']] <=> $rank[$_b['type']];
 		}

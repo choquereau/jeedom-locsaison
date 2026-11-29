@@ -61,6 +61,27 @@ Dans les options d'une action (titre, message...), ces textes sont remplacés :
 | `#code#` | Code de réservation Airbnb, s'il figure dans le calendrier |
 | `#tel4#` | Quatre derniers chiffres du téléphone du voyageur, s'ils figurent dans le calendrier |
 | `#derniere_synchro#` | Date de la dernière lecture réussie du calendrier |
+| `#declencheur#` | Nom du déclencheur supplémentaire en cours |
+
+## Déclencheurs supplémentaires
+
+Les trois listes ci-dessus couvrent la préparation, l'arrivée et le départ. Pour agir à un autre moment, ajoutez un déclencheur dans l'onglet Actions : un nom, un délai (minutes, heures ou jours), un moment (avant ou après l'arrivée, avant ou après le départ) et ses propres actions.
+
+| Exemple | Réglage |
+|---|---|
+| Allumer le chauffe-eau plus tôt que le chauffage | 6 heures avant l'arrivée |
+| Message de bienvenue | 30 minutes après l'arrivée |
+| Rappel de l'heure de départ | 2 heures avant le départ |
+| Prévenir la personne chargée du ménage | 30 minutes après le départ |
+
+Règles :
+
+- Chaque déclencheur est lancé une seule fois par séjour. L'onglet Séjours indique son heure prévue pour chaque réservation, avec une coche quand il est passé.
+- Un déclencheur « avant l'arrivée » attend le départ du séjour précédent, comme la préparation.
+- Un déclencheur ajouté alors que son heure est déjà passée pour un séjour n'est pas rattrapé pour ce séjour. Utilisez « Tester » pour lancer ses actions à la main.
+- « Après le départ » est limité à 24 heures. Si Jeedom était arrêté et que l'heure est dépassée de plus de 12 heures, le déclencheur est abandonné pour ce séjour.
+- Si l'arrivée est repoussée, les déclencheurs « avant l'arrivée » déjà lancés seront relancés à la nouvelle date.
+- La variable `#declencheur#` contient le nom du déclencheur.
 
 ## Tuile du dashboard
 

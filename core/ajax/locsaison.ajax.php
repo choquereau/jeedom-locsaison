@@ -35,7 +35,7 @@ try {
 		}
 		if ($action == 'testActions') {
 			$actions = json_decode(init('actions'), true);
-			ajax::success($eqLogic->testActions(init('type'), is_array($actions) ? $actions : null));
+			ajax::success($eqLogic->testActions(init('type'), is_array($actions) ? $actions : null, init('label')));
 		}
 		if ($action == 'sync') {
 			$eqLogic->tick(true);

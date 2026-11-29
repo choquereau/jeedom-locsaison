@@ -219,6 +219,16 @@ $devMode = (config::byKey('devMode', 'locsaison', 0) == 1);
 				<form class="form-horizontal">
 					<fieldset>
 						<legend>
+							<i class="fas fa-stopwatch"></i> {{Déclencheurs supplémentaires}}
+							<a class="btn btn-sm btn-success pull-right" id="bt_locsaisonAddTrigger"><i class="fas fa-plus-circle"></i> {{Ajouter un déclencheur}}</a>
+						</legend>
+						<span class="help-block">{{Chaque déclencheur lance ses propres actions à un délai choisi avant ou après l'arrivée ou le départ, une seule fois par séjour. Exemples : chauffe-eau 6 heures avant l'arrivée, message de ménage 30 minutes après le départ. Un déclencheur ajouté alors que son heure est déjà passée pour un séjour n'est pas rattrapé pour ce séjour. Variable supplémentaire : #declencheur#.}}</span>
+						<div id="div_locsaisonTriggers" class="col-xs-12"></div>
+					</fieldset>
+				</form>
+				<form class="form-horizontal">
+					<fieldset>
+						<legend>
 							<i class="fas fa-exclamation-triangle"></i> {{Si le calendrier n'est plus lu}}
 							<a class="btn btn-sm btn-success pull-right addAction" data-type="actionSyncAlert"><i class="fas fa-plus-circle"></i> {{Ajouter une action}}</a>
 							<a class="btn btn-sm btn-default pull-right bt_locsaisonTestActions" data-type="actionSyncAlert" data-test="alert" style="margin-right:5px;"><i class="fas fa-play"></i> {{Tester ces actions}}</a>
@@ -245,6 +255,7 @@ $devMode = (config::byKey('devMode', 'locsaison', 0) == 1);
 								<th>{{Réservation}}</th>
 								<th>{{Code}}</th>
 								<th>{{État}}</th>
+								<th>{{Déclencheurs}}</th>
 							</tr>
 						</thead>
 						<tbody>
@@ -293,6 +304,7 @@ $devMode = (config::byKey('devMode', 'locsaison', 0) == 1);
 						<li>{{Onglet Logement : collez le lien d'export du calendrier, puis cliquez sur « Tester les liens ». Vos réservations doivent apparaître.}}</li>
 						<li>{{Réglez l'heure d'arrivée, l'heure de départ et le délai de préparation.}}</li>
 						<li>{{Onglet Actions : ajoutez ce que Jeedom doit faire avant l'arrivée, à l'arrivée et au départ.}}</li>
+						<li>{{Pour une action à un autre moment (chauffe-eau plus tôt, message après le départ...), ajoutez un déclencheur supplémentaire.}}</li>
 						<li>{{Cliquez sur « Tester ces actions » pour vérifier chaque liste sans attendre une réservation.}}</li>
 						<li>{{Sauvegardez. L'onglet Séjours montre ensuite ce que le plugin a prévu.}}</li>
 					</ol>
@@ -323,6 +335,11 @@ $devMode = (config::byKey('devMode', 'locsaison', 0) == 1);
 					<p><strong>{{Prévenir la personne chargée du ménage}}</strong></p>
 					<ul>
 						<li>{{Au départ : une commande de notification (SMS, Telegram, application mobile...) avec le message}} <code>Ménage à faire : #logement#, départ #depart#</code></li>
+					</ul>
+					<p><strong>{{Chauffe-eau plus tôt que le chauffage}}</strong></p>
+					<ul>
+						<li>{{Déclencheur supplémentaire « Chauffe-eau », 6 heures avant l'arrivée : la commande « On » du chauffe-eau.}}</li>
+						<li>{{Déclencheur supplémentaire « Ménage », 30 minutes après le départ : votre notification.}}</li>
 					</ul>
 					<p><strong>{{Lancer un scénario}}</strong></p>
 					<ul>

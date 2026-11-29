@@ -52,7 +52,11 @@ function stays(array $_calendars, $_now, array $_ignore = array('Airbnb (Not ava
 	), $_now);
 }
 
-function simulate($_from, $_to, $_feed, array &$_context, $_prepHours = 3, $_step = 300) {
+function trigger($_id, $_reference, $_offsetMinutes) {
+	return array('id' => $_id, 'reference' => $_reference, 'offset' => $_offsetMinutes * 60);
+}
+
+function simulate($_from, $_to, $_feed, array &$_context, $_prepHours = 3, $_step = 300, $_triggers = array()) {
 	$log = array();
 	for ($now = ts($_from); $now <= ts($_to); $now += $_step) {
 		$feed = is_callable($_feed) ? $_feed($now) : $_feed;
@@ -68,12 +72,16 @@ function simulate($_from, $_to, $_feed, array &$_context, $_prepHours = 3, $_ste
 			'initialized' => $_context['initialized'],
 			'feedFresh' => $fresh,
 			'timezone' => TZ,
+			'triggers' => is_callable($_triggers) ? $_triggers($now) : $_triggers,
+			'knownTriggers' => isset($_context['known']) ? $_context['known'] : null,
 		));
 		$_context['registry'] = $result['registry'];
+		$_context['known'] = $result['knownTriggers'];
 		$_context['initialized'] = true;
 		$_context['state'] = $result['state'];
+		$_context['stays_out'] = $result['stays'];
 		foreach ($result['fire'] as $event) {
-			$log[] = $event['type'] . '@' . date('d H:i', $now);
+			$log[] = (($event['type'] == 'custom') ? $event['trigger'] : $event['type']) . '@' . date('d H:i', $now);
 		}
 	}
 	return $log;
@@ -247,6 +255,65 @@ check('Jeedom arrêté au moment du départ : rattrapage (' . implode(', ', $log
 $context = context();
 simulate('2027-01-01 10:00', '2027-01-20 10:00', $list, $context, 3, 3600);
 check('Registre purgé après le séjour', count($context['registry']) == 0);
+
+$triggers = array(
+	trigger('eau', 'checkin', -360),
+	trigger('bienvenue', 'checkin', 30),
+	trigger('rappel', 'checkout', -120),
+	trigger('menage', 'checkout', 30),
+);
+
+$context = context();
+$log = simulate('2027-01-01 10:00', '2027-01-06 10:00', $list, $context, 3, 300, $triggers);
+check('Déclencheurs libres, cycle complet : ' . implode(', ', $log), $log === array('eau@02 09:00', 'prep@02 12:00', 'arrival@02 15:00', 'bienvenue@02 15:30', 'rappel@05 09:00', 'departure@05 11:00', 'menage@05 11:30'));
+check('Déclencheurs libres : échéances exposées', isset($context['stays_out']) && count($context['stays_out']) <= 1);
+
+$context = context();
+$log = simulate('2027-01-01 10:00', '2027-01-09 10:00', $merged, $context, 3, 300, array(trigger('eau', 'checkin', -360)));
+check('Déclencheur avant arrivée reporté après le séjour précédent : ' . implode(', ', $log), $log === array('eau@02 09:00', 'prep@02 12:00', 'arrival@02 15:00', 'departure@05 11:00', 'eau@05 11:05', 'prep@05 12:00', 'arrival@05 15:00', 'departure@08 11:00'));
+
+$context = context();
+$log = simulate('2027-01-01 10:00', '2027-01-06 10:00', $list, $context, 3, 300, function ($now) {
+	return ($now >= ts('2027-01-02 13:00')) ? array(trigger('eau', 'checkin', -360), trigger('menage', 'checkout', 30)) : array();
+});
+check('Déclencheur ajouté après son échéance : pas de rattrapage (' . implode(', ', $log) . ')', $log === array('prep@02 12:00', 'arrival@02 15:00', 'departure@05 11:00', 'menage@05 11:30'));
+
+$context = context();
+$log = simulate('2027-01-03 09:00', '2027-01-06 10:00', $list, $context, 3, 300, $triggers);
+check('Déclencheurs libres, installation pendant un séjour : ' . implode(', ', $log), $log === array('rappel@05 09:00', 'departure@05 11:00', 'menage@05 11:30'));
+
+$context = context();
+$log = simulate('2027-01-02 13:00', '2027-01-02 16:00', $list, $context, 3, 300, $triggers);
+check('Déclencheurs libres, installation juste avant une arrivée : ' . implode(', ', $log), $log === array('eau@02 13:00', 'prep@02 13:00', 'arrival@02 15:00', 'bienvenue@02 15:30'));
+
+$context = context();
+$log = simulate('2027-01-01 10:00', '2027-01-07 10:00', function ($now) use ($list, $moved) {
+	return ($now >= ts('2027-01-02 13:00')) ? $moved : $list;
+}, $context, 3, 300, array(trigger('eau', 'checkin', -360)));
+check('Déclencheur rejoué quand l\'arrivée est repoussée : ' . implode(', ', $log), $log === array('eau@02 09:00', 'prep@02 12:00', 'cancel@02 13:00', 'eau@04 09:00', 'prep@04 12:00', 'arrival@04 15:00', 'departure@06 11:00'));
+
+$context = context();
+$log = simulate('2027-01-01 10:00', '2027-01-03 10:00', $list, $context, 3, 300, $triggers);
+$log = array_merge($log, simulate('2027-01-07 10:00', '2027-01-07 10:10', $list, $context, 3, 300, $triggers));
+check('Déclencheur après départ abandonné s\'il est trop en retard : ' . implode(', ', $log), $log === array('eau@02 09:00', 'prep@02 12:00', 'arrival@02 15:00', 'bienvenue@02 15:30', 'departure@07 10:00'));
+
+$context = context();
+$log = simulate('2027-01-01 10:00', '2027-01-06 10:00', function ($now) use ($list) {
+	if ($now % 1800 != 0) {
+		return null;
+	}
+	return ($now >= ts('2027-01-05 00:00')) ? array() : $list;
+}, $context, 3, 300, $triggers);
+check('Déclencheurs libres, réservation retirée du flux le jour du départ : ' . implode(', ', $log), $log === array('eau@02 09:00', 'prep@02 12:00', 'arrival@02 15:00', 'bienvenue@02 15:30', 'rappel@05 09:00', 'departure@05 11:00', 'menage@05 11:30'));
+
+$context = context();
+$log = simulate('2027-01-01 10:00', '2027-01-03 10:00', function ($now) use ($list) {
+	if ($now % 1800 != 0) {
+		return null;
+	}
+	return ($now >= ts('2027-01-02 13:00')) ? array() : $list;
+}, $context, 3, 300, $triggers);
+check('Déclencheurs libres, annulation après préparation : ' . implode(', ', $log), $log === array('eau@02 09:00', 'prep@02 12:00', 'cancel@02 13:30'));
 
 echo "$checks vérifications, $failures échec(s)\n";
 exit($failures > 0 ? 1 : 0);

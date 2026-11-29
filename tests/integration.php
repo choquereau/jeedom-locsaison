@@ -47,7 +47,7 @@ if ($plugin->isActive() != 1) {
 }
 check('plugin actif', plugin::byId('locsaison')->isActive() == 1);
 
-foreach (array('ls_prep', 'ls_arrival', 'ls_departure', 'ls_alert', 'ls_manual') as $name) {
+foreach (array('ls_prep', 'ls_arrival', 'ls_departure', 'ls_alert', 'ls_manual', 'ls_t1', 'ls_t2', 'ls_t3', 'ls_custom') as $name) {
 	$dataStore = dataStore::byTypeLinkIdKey('scenario', -1, $name);
 	if (is_object($dataStore)) {
 		$dataStore->remove();
@@ -67,6 +67,11 @@ $eqLogic->setConfiguration('actionPreArrival', array(array('cmd' => 'variable', 
 $eqLogic->setConfiguration('actionArrival', array(array('cmd' => 'variable', 'options' => array('name' => 'ls_arrival', 'value' => 'arrivee #arrivee#'))));
 $eqLogic->setConfiguration('actionDeparture', array(array('cmd' => 'variable', 'options' => array('name' => 'ls_departure', 'value' => 'depart #depart#'))));
 $eqLogic->setConfiguration('actionSyncAlert', array(array('cmd' => 'variable', 'options' => array('name' => 'ls_alert', 'value' => 'alerte #logement# #derniere_synchro#'))));
+$eqLogic->setConfiguration('triggers', array(
+	array('id' => 'eau', 'name' => 'Chauffe-eau', 'delay' => 30, 'unit' => 'min', 'moment' => 'before_checkin', 'actions' => array(array('cmd' => 'variable', 'options' => array('name' => 'ls_t1', 'value' => 't1 #declencheur# #logement#')))),
+	array('id' => 'menage', 'name' => 'Ménage', 'delay' => 0, 'unit' => 'min', 'moment' => 'after_checkout', 'actions' => array(array('cmd' => 'variable', 'options' => array('name' => 'ls_t2', 'value' => 't2 #declencheur# #depart#')))),
+	array('id' => '', 'name' => '', 'delay' => 3, 'unit' => 'd', 'moment' => 'after_checkout', 'actions' => array()),
+));
 $eqLogic->save();
 
 try {
@@ -79,6 +84,21 @@ try {
 	check('action de préparation exécutée avec ses variables', variable('ls_prep') == 'prep ' . $eqLogic->getName() . ' HMDEMO0001 1234');
 	check('arrivée pas encore déclenchée', variable('ls_arrival') === null);
 	check('liste des séjours', count($eqLogic->upcomingStays()) == 1);
+
+	$triggers = $eqLogic->getConfiguration('triggers');
+	check('déclencheurs normalisés', count($triggers) == 3 && $triggers[2]['id'] != '' && $triggers[2]['name'] != '' && $triggers[2]['delay'] == 24 && $triggers[2]['unit'] == 'h');
+	check('déclencheur avant arrivée exécuté', variable('ls_t1') == 't1 Chauffe-eau ' . $eqLogic->getName());
+	check('déclencheur après départ pas encore exécuté', variable('ls_t2') === null);
+	$rows = $eqLogic->upcomingStays();
+	check('échéances des déclencheurs affichées', count($rows[0]['triggers']) == 3 && $rows[0]['triggers'][0]['name'] == 'Chauffe-eau' && $rows[0]['triggers'][0]['done'] === true && $rows[0]['triggers'][1]['done'] === false);
+
+	$triggers[] = array('id' => 'tard', 'name' => 'Ajouté après coup', 'delay' => 45, 'unit' => 'min', 'moment' => 'before_checkin', 'actions' => array(array('cmd' => 'variable', 'options' => array('name' => 'ls_t3', 'value' => 't3'))));
+	$eqLogic->setConfiguration('triggers', $triggers);
+	$eqLogic->save();
+	check('déclencheur ajouté après son heure : pas de rattrapage', variable('ls_t3') === null && count($eqLogic->getConfiguration('triggers')) == 4);
+
+	$custom = $eqLogic->testActions('custom', array(array('cmd' => 'variable', 'options' => array('name' => 'ls_custom', 'value' => 'perso #declencheur# #logement#'))), 'Essai');
+	check('test manuel d\'un déclencheur', $custom['executed'] == 1 && variable('ls_custom') == 'perso Essai ' . $eqLogic->getName());
 
 	$preview = locsaison::previewSources('demo.ics', array('checkinTime' => '15:00', 'checkoutTime' => '11:00', 'preArrivalHours' => 3, 'ignoreKeywords' => ''));
 	check('test des liens : calendrier lu', $preview['ok'] === true && count($preview['stays']) == 1 && $preview['sources'][0]['events'] == 1 && $preview['sources'][0]['ignored'] == 0);
@@ -109,6 +129,8 @@ try {
 	locsaison::cron();
 	check('phase libre', info($eqLogic, 'phase') == 'libre' && info($eqLogic, 'occupied') == 0);
 	check('action de départ exécutée', variable('ls_departure') == 'depart ' . $demo['checkout']);
+	check('déclencheur après départ exécuté', variable('ls_t2') == 't2 Ménage ' . $demo['checkout']);
+	check('déclencheur ajouté après coup jamais exécuté pour ce séjour', variable('ls_t3') === null);
 
 	check('tuile libre après le séjour', strpos($eqLogic->toHtml('dashboard'), 'data-phase="libre"') !== false);
 	$health = locsaison::health();

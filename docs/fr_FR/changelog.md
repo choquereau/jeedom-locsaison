@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0
+
+- Déclencheurs supplémentaires : actions à un délai libre avant ou après l'arrivée ou le départ
+- L'onglet Séjours affiche l'heure prévue de chaque déclencheur par réservation
+
 ## 0.2.0
 
 - Bouton « Tester les liens » : lecture des calendriers sans sauvegarder, erreurs explicites par adresse
