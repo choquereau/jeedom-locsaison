@@ -103,6 +103,53 @@ class locsaison extends eqLogic {
 		);
 	}
 
+	private static function triggerMoments() {
+		return array(
+			'before_checkin' => array('checkin', -1, __('avant l\'arrivée', __FILE__)),
+			'after_checkin' => array('checkin', 1, __('après l\'arrivée', __FILE__)),
+			'before_checkout' => array('checkout', -1, __('avant le départ', __FILE__)),
+			'after_checkout' => array('checkout', 1, __('après le départ', __FILE__)),
+		);
+	}
+
+	private static function sanitizeTriggers($_triggers) {
+		$units = array('min' => 60, 'h' => 3600, 'd' => 86400);
+		$moments = self::triggerMoments();
+		$clean = array();
+		$ids = array();
+		if (!is_array($_triggers)) {
+			return $clean;
+		}
+		foreach ($_triggers as $trigger) {
+			if (!is_array($trigger)) {
+				continue;
+			}
+			$id = isset($trigger['id']) ? preg_replace('/[^A-Za-z0-9]/', '', (string) $trigger['id']) : '';
+			if ($id === '' || isset($ids[$id])) {
+				$id = 't' . substr(md5(uniqid('', true)), 0, 10);
+			}
+			$ids[$id] = true;
+			$unit = (isset($trigger['unit']) && isset($units[$trigger['unit']])) ? $trigger['unit'] : 'h';
+			$moment = (isset($trigger['moment']) && isset($moments[$trigger['moment']])) ? $trigger['moment'] : 'before_checkin';
+			$delay = str_replace(',', '.', isset($trigger['delay']) ? (string) $trigger['delay'] : '0');
+			$delay = is_numeric($delay) ? max(0, (float) $delay) : 0;
+			if ($moment == 'after_checkout' && $delay * $units[$unit] > locsaisonEngine::MAX_AFTER_CHECKOUT) {
+				$delay = 24;
+				$unit = 'h';
+			}
+			$name = trim(isset($trigger['name']) ? (string) $trigger['name'] : '');
+			$clean[] = array(
+				'id' => $id,
+				'name' => ($name !== '') ? $name : __('Déclencheur', __FILE__) . ' ' . (count($clean) + 1),
+				'delay' => $delay,
+				'unit' => $unit,
+				'moment' => $moment,
+				'actions' => (isset($trigger['actions']) && is_array($trigger['actions'])) ? array_values($trigger['actions']) : array(),
+			);
+		}
+		return $clean;
+	}
+
 	private static function sourceLabel($_source) {
 		if (preg_match('#^https?://#i', $_source)) {
 			$host = parse_url($_source, PHP_URL_HOST);
@@ -297,6 +344,21 @@ class locsaison extends eqLogic {
 		$this->setConfiguration('checkoutTime', self::normalizeTime($this->getConfiguration('checkoutTime'), '11:00'));
 		$hours = str_replace(',', '.', (string) $this->getConfiguration('preArrivalHours', 3));
 		$this->setConfiguration('preArrivalHours', is_numeric($hours) ? max(0, (float) $hours) : 3);
+		$this->setConfiguration('triggers', self::sanitizeTriggers($this->getConfiguration('triggers', array())));
+	}
+
+	private function triggers() {
+		$units = array('min' => 60, 'h' => 3600, 'd' => 86400);
+		$moments = self::triggerMoments();
+		$list = array();
+		foreach (self::sanitizeTriggers($this->getConfiguration('triggers', array())) as $trigger) {
+			$moment = $moments[$trigger['moment']];
+			$trigger['reference'] = $moment[0];
+			$trigger['offset'] = (int) round($moment[1] * $trigger['delay'] * $units[$trigger['unit']]);
+			$trigger['label'] = rtrim(rtrim(number_format($trigger['delay'], 2, ',', ''), '0'), ',') . ' ' . $trigger['unit'] . ' ' . $moment[2];
+			$list[$trigger['id']] = $trigger;
+		}
+		return $list;
 	}
 
 	public function postSave() {
@@ -343,6 +405,7 @@ class locsaison extends eqLogic {
 		}
 		$result = $this->evaluate($stays, $now, $synced);
 		$this->setCache('registry', $result['registry']);
+		$this->setCache('knownTriggers', $result['knownTriggers']);
 		$this->setCache('initialized', 1);
 		$this->publish($result['state'], $_forceSync);
 		foreach ($result['fire'] as $event) {
@@ -357,11 +420,35 @@ class locsaison extends eqLogic {
 		}
 		$now = time();
 		$result = $this->evaluate($stays, $now, false);
-		return self::formatStays($result['stays'], $now);
+		$rows = self::formatStays($result['stays'], $now);
+		$triggers = $this->triggers();
+		$registry = $this->getCache('registry', array());
+		foreach ($result['stays'] as $index => $stay) {
+			$planned = array();
+			foreach ($stay['customDue'] as $id => $due) {
+				if (!isset($triggers[$id])) {
+					continue;
+				}
+				$planned[] = array(
+					'name' => $triggers[$id]['name'],
+					'when' => date(self::DATE_FORMAT, $due),
+					'done' => (is_array($registry) && !empty($registry[$stay['key']]['custom'][$id])),
+					'ts' => $due,
+				);
+			}
+			usort($planned, function ($_a, $_b) {
+				return $_a['ts'] <=> $_b['ts'];
+			});
+			$rows[$index]['triggers'] = $planned;
+		}
+		return $rows;
 	}
 
-	public function testActions($_type, $_actions = null) {
+	public function testActions($_type, $_actions = null, $_label = '') {
 		$lists = self::actionLists();
+		if ($_type == 'custom' && is_array($_actions)) {
+			$lists['custom'] = 'triggers';
+		}
 		if (!isset($lists[$_type]) || $_type == 'cancel') {
 			throw new Exception(__('Type d\'actions inconnu', __FILE__) . ' : ' . $_type);
 		}
@@ -385,7 +472,9 @@ class locsaison extends eqLogic {
 			);
 		}
 		$errors = array();
-		$executed = $this->executeActions($actions, $this->tagsFor($stay), $errors);
+		$tags = $this->tagsFor($stay);
+		$tags['#declencheur#'] = (string) $_label;
+		$executed = $this->executeActions($actions, $tags, $errors);
 		log::add(__CLASS__, 'info', $this->getHumanName() . ' : ' . __('test manuel des actions', __FILE__) . ' ' . $lists[$_type] . ' (' . $executed . ')');
 		return array(
 			'executed' => $executed,
@@ -452,6 +541,8 @@ class locsaison extends eqLogic {
 			'initialized' => ((int) $this->getCache('initialized', 0) == 1),
 			'feedFresh' => $_feedFresh,
 			'timezone' => date_default_timezone_get(),
+			'triggers' => array_values($this->triggers()),
+			'knownTriggers' => is_array($known = $this->getCache('knownTriggers', null)) ? $known : array(),
 		));
 	}
 
@@ -580,6 +671,7 @@ class locsaison extends eqLogic {
 			'#code#' => $has ? $_stay['code'] : '',
 			'#tel4#' => $has ? $_stay['phone4'] : '',
 			'#derniere_synchro#' => ($last > 0) ? date(self::DATE_FORMAT, $last) : __('jamais', __FILE__),
+			'#declencheur#' => '',
 		);
 	}
 
@@ -618,8 +710,20 @@ class locsaison extends eqLogic {
 			'cancel' => __('réservation annulée ou déplacée', __FILE__),
 		);
 		$stay = $_event['stay'];
-		log::add(__CLASS__, 'info', $this->getHumanName() . ' : ' . $labels[$_event['type']] . ' (' . date(self::DATE_FORMAT, $stay['checkin']) . ' → ' . date(self::DATE_FORMAT, $stay['checkout']) . ')');
 		$errors = array();
+		if ($_event['type'] == 'custom') {
+			$triggers = $this->triggers();
+			if (!isset($triggers[$_event['trigger']])) {
+				return;
+			}
+			$trigger = $triggers[$_event['trigger']];
+			log::add(__CLASS__, 'info', $this->getHumanName() . ' : ' . __('déclencheur', __FILE__) . ' « ' . $trigger['name'] . ' », ' . $trigger['label'] . ' (' . date(self::DATE_FORMAT, $stay['checkin']) . ' → ' . date(self::DATE_FORMAT, $stay['checkout']) . ')');
+			$tags = $this->tagsFor($stay);
+			$tags['#declencheur#'] = $trigger['name'];
+			$this->executeActions($trigger['actions'], $tags, $errors);
+			return;
+		}
+		log::add(__CLASS__, 'info', $this->getHumanName() . ' : ' . $labels[$_event['type']] . ' (' . date(self::DATE_FORMAT, $stay['checkin']) . ' → ' . date(self::DATE_FORMAT, $stay['checkout']) . ')');
 		$this->executeActions($this->getConfiguration($lists[$_event['type']], array()), $this->tagsFor($stay), $errors);
 	}
 }

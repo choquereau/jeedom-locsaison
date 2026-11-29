@@ -115,8 +115,60 @@ function locsaisonRefreshOptions(_input) {
   })
 }
 
-$('.addAction').off('click').on('click', function () {
+$('body').off('click', '.addAction').on('click', '.addAction', function () {
   addAction({}, $(this).attr('data-type'))
+})
+
+function locsaisonAddTrigger(_trigger) {
+  if (!isset(_trigger)) {
+    _trigger = {}
+  }
+  var id = (isset(_trigger.id) && _trigger.id != '') ? _trigger.id : 't' + Math.random().toString(36).substr(2, 10)
+  var type = 'trg_' + id
+  var div = '<div class="locsaisonTrigger" data-type="' + type + '" style="border-left:3px solid var(--al-info-color, #5bc0de);padding:8px 0 2px 8px;margin-bottom:12px;">'
+  div += '<div class="form-group">'
+  div += '<div class="col-sm-3">'
+  div += '<input class="triggerAttr form-control" data-l1key="id" style="display:none;">'
+  div += '<input class="triggerAttr form-control" data-l1key="name" placeholder="{{Nom, par exemple Chauffe-eau}}">'
+  div += '</div>'
+  div += '<div class="col-sm-2"><input type="number" min="0" step="any" class="triggerAttr form-control" data-l1key="delay" title="{{Délai}}"></div>'
+  div += '<div class="col-sm-2"><select class="triggerAttr form-control" data-l1key="unit">'
+  div += '<option value="min">{{minutes}}</option><option value="h">{{heures}}</option><option value="d">{{jours}}</option>'
+  div += '</select></div>'
+  div += '<div class="col-sm-2"><select class="triggerAttr form-control" data-l1key="moment">'
+  div += '<option value="before_checkin">{{avant l\'arrivée}}</option><option value="after_checkin">{{après l\'arrivée}}</option>'
+  div += '<option value="before_checkout">{{avant le départ}}</option><option value="after_checkout">{{après le départ}}</option>'
+  div += '</select></div>'
+  div += '<div class="col-sm-3 text-right">'
+  div += '<a class="btn btn-sm btn-default bt_locsaisonTestActions" data-type="' + type + '" data-test="custom" title="{{Tester ces actions}}"><i class="fas fa-play"></i> {{Tester}}</a> '
+  div += '<a class="btn btn-sm btn-success addAction" data-type="' + type + '" title="{{Ajouter une action}}"><i class="fas fa-plus-circle"></i> {{Action}}</a> '
+  div += '<a class="btn btn-sm btn-danger bt_locsaisonRemoveTrigger" title="{{Supprimer ce déclencheur}}"><i class="fas fa-trash"></i></a>'
+  div += '</div>'
+  div += '</div>'
+  div += '<div id="div_' + type + '" class="col-xs-12"></div>'
+  div += '<div class="clearfix"></div>'
+  div += '</div>'
+  $('#div_locsaisonTriggers').append(div)
+  $('#div_locsaisonTriggers .locsaisonTrigger').last().setValues({
+    id: id,
+    name: init(_trigger.name, ''),
+    delay: init(_trigger.delay, 1),
+    unit: init(_trigger.unit, 'h'),
+    moment: init(_trigger.moment, 'before_checkin')
+  }, '.triggerAttr')
+  if (isset(_trigger.actions)) {
+    for (var i in _trigger.actions) {
+      addAction(_trigger.actions[i], type)
+    }
+  }
+}
+
+$('#bt_locsaisonAddTrigger').off('click').on('click', function () {
+  locsaisonAddTrigger({})
+})
+
+$('body').off('click', '.bt_locsaisonRemoveTrigger').on('click', '.bt_locsaisonRemoveTrigger', function () {
+  $(this).closest('.locsaisonTrigger').remove()
 })
 
 $('body').off('click', '.bt_removeAction').on('click', '.bt_removeAction', function () {
@@ -158,6 +210,13 @@ function saveEqLogic(_eqLogic) {
     var type = locsaisonActionTypes[i]
     _eqLogic.configuration[type] = $('#div_' + type + ' .' + type).getValues('.expressionAttr')
   }
+  _eqLogic.configuration.triggers = []
+  $('#div_locsaisonTriggers .locsaisonTrigger').each(function () {
+    var trigger = $(this).getValues('.triggerAttr')[0]
+    var triggerType = $(this).attr('data-type')
+    trigger.actions = $('#div_' + triggerType + ' .' + triggerType).getValues('.expressionAttr')
+    _eqLogic.configuration.triggers.push(trigger)
+  })
   return _eqLogic
 }
 
@@ -171,6 +230,12 @@ function printEqLogic(_eqLogic) {
       }
     }
   }
+  $('#div_locsaisonTriggers').empty()
+  if (isset(_eqLogic.configuration) && isset(_eqLogic.configuration.triggers)) {
+    for (var k in _eqLogic.configuration.triggers) {
+      locsaisonAddTrigger(_eqLogic.configuration.triggers[k])
+    }
+  }
   $('#table_locsaisonStays tbody').empty()
   $('#span_locsaisonSync').empty()
   $('#div_locsaisonSourceTest').empty()
@@ -179,22 +244,30 @@ function printEqLogic(_eqLogic) {
   }
 }
 
-function locsaisonStayRows(_stays, _tbody) {
+function locsaisonStayRows(_stays, _tbody, _withTriggers) {
   var columns = ['preparation', 'checkin', 'checkout', 'nights', 'summary', 'code', 'status']
   for (var i in _stays) {
     var tr = $('<tr>')
     for (var j in columns) {
       tr.append($('<td>').text(_stays[i][columns[j]]))
     }
+    if (_withTriggers) {
+      var td = $('<td>')
+      var planned = _stays[i].triggers || []
+      for (var k in planned) {
+        td.append($('<div>').text((planned[k].done ? '\u2713 ' : '') + planned[k].name + ' : ' + planned[k].when))
+      }
+      tr.append(td)
+    }
     _tbody.append(tr)
   }
   if (_stays.length == 0) {
-    _tbody.append($('<tr>').append($('<td colspan="7" class="text-center">').text('{{Aucun séjour à venir}}')))
+    _tbody.append($('<tr>').append($('<td colspan="8" class="text-center">').text('{{Aucun séjour à venir}}')))
   }
 }
 
 function locsaisonPrintStays(_result) {
-  locsaisonStayRows(_result.stays, $('#table_locsaisonStays tbody').empty())
+  locsaisonStayRows(_result.stays, $('#table_locsaisonStays tbody').empty(), true)
   var label = (_result.syncOk == 1) ? '{{Dernière synchronisation réussie}}' : '{{Synchronisation en échec ou jamais faite}}'
   $('#span_locsaisonSync').text(label + (_result.lastSync ? ' : ' + _result.lastSync : ''))
 }
@@ -221,7 +294,7 @@ function locsaisonPrintSourceTest(_result) {
   var table = $('<table class="table table-bordered table-condensed">')
   table.append('<thead><tr><th>{{Préparation}}</th><th>{{Arrivée}}</th><th>{{Départ}}</th><th>{{Nuits}}</th><th>{{Réservation}}</th><th>{{Code}}</th><th>{{État}}</th></tr></thead>')
   var tbody = $('<tbody>')
-  locsaisonStayRows(_result.stays, tbody)
+  locsaisonStayRows(_result.stays, tbody, false)
   div.append($('<div class="table-responsive">').append(table.append(tbody)))
 }
 
@@ -239,7 +312,7 @@ $('#bt_locsaisonTestSources').off('click').on('click', function () {
   })
 })
 
-$('.bt_locsaisonTestActions').off('click').on('click', function () {
+$('body').off('click', '.bt_locsaisonTestActions').on('click', '.bt_locsaisonTestActions', function () {
   var id = $('.eqLogicAttr[data-l1key=id]').value()
   if (!is_numeric(id)) {
     locsaisonAlert('{{Sauvegardez le logement avant de tester ses actions}}', 'warning')
@@ -255,6 +328,7 @@ $('.bt_locsaisonTestActions').off('click').on('click', function () {
     action: 'testActions',
     id: id,
     type: $(this).attr('data-test'),
+    label: $(this).closest('.locsaisonTrigger').find('.triggerAttr[data-l1key=name]').value() || '',
     actions: JSON.stringify(actions)
   }, function (result) {
     if (result.errors.length > 0) {
