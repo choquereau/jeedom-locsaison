@@ -1,6 +1,6 @@
 services:
   jeedom:
-    image: jeedom/jeedom:latest
+    image: jeedom/jeedom:4.6-http-bookworm
     container_name: jeedom-locsaison-test
     environment:
       - TZ=Europe/Paris
