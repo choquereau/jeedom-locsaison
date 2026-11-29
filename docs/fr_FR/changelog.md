@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0
+
+- Traduction anglaise de l'interface et de la documentation
+- Documentation illustrée, notice sur les données personnelles
+- Jeedom 4.4 minimum ; vérifié sur Jeedom 4.4, 4.6 et 4.7
+- Messages d'erreur de lecture des calendriers traduisibles
+
 ## 0.3.0
 
 - Déclencheurs supplémentaires : actions à un délai libre avant ou après l'arrivée ou le départ

@@ -18,6 +18,8 @@ L'onglet Aide du logement reprend ces étapes et donne des exemples d'actions.
 - **Tester les liens** : lit les calendriers avec les réglages affichés, sans rien enregistrer ni déclencher. Chaque adresse donne soit le nombre d'événements lus, soit une erreur explicite (lien refusé, site injoignable, adresse qui n'est pas un calendrier).
 - **Libellés à ignorer** : les événements dont le titre contient l'un de ces textes ne sont pas des séjours. Par défaut `Airbnb (Not available)`, qui correspond aux jours bloqués sur Airbnb. Séparez plusieurs textes par un point-virgule.
 
+![Onglet Logement après un test des liens](../images/fr_FR/logement.png)
+
 ### Où trouver le lien
 
 **Airbnb** : ouvrez le calendrier de l'annonce en mode hôte, allez dans les réglages de disponibilité, puis dans la partie consacrée à la synchronisation des calendriers et choisissez d'exporter le calendrier. Le lien se termine par `.ics` suivi d'une clé.
@@ -63,6 +65,8 @@ Dans les options d'une action (titre, message...), ces textes sont remplacés :
 | `#derniere_synchro#` | Date de la dernière lecture réussie du calendrier |
 | `#declencheur#` | Nom du déclencheur supplémentaire en cours |
 
+![Onglet Actions avec deux déclencheurs supplémentaires](../images/fr_FR/actions.png)
+
 ## Déclencheurs supplémentaires
 
 Les trois listes ci-dessus couvrent la préparation, l'arrivée et le départ. Pour agir à un autre moment, ajoutez un déclencheur dans l'onglet Actions : un nom, un délai (minutes, heures ou jours), un moment (avant ou après l'arrivée, avant ou après le départ) et ses propres actions.
@@ -83,7 +87,15 @@ Règles :
 - Si l'arrivée est repoussée, les déclencheurs « avant l'arrivée » déjà lancés seront relancés à la nouvelle date.
 - La variable `#declencheur#` contient le nom du déclencheur.
 
+## Onglet Séjours
+
+Il liste les séjours connus avec leurs heures de préparation, d'arrivée et de départ, l'heure prévue de chaque déclencheur supplémentaire, et permet de relancer une lecture des calendriers.
+
+![Onglet Séjours](../images/fr_FR/sejours.png)
+
 ## Tuile du dashboard
+
+![Tuile du logement](../images/fr_FR/tuile.png)
 
 La tuile du logement affiche sa phase (Libre, Préparation, Occupé), la prochaine arrivée et le prochain départ, et signale un calendrier qui n'est plus lu. Pour retrouver l'affichage standard par commandes, décochez le template de widget dans la configuration avancée de l'équipement.
 
@@ -126,6 +138,14 @@ La page Analyse → Santé de Jeedom affiche aussi l'état de lecture de chaque 
 - **Jeedom arrêté au moment d'un départ** : les actions de départ sont lancées au redémarrage.
 - **Précision** : l'état des séjours est réévalué chaque minute, une action peut donc partir avec une minute de décalage.
 
+## Données personnelles
+
+- Le plugin lit les calendriers directement depuis votre Jeedom. Il n'envoie aucune donnée à son auteur ni à un tiers.
+- Il conserve dans Jeedom, pour chaque séjour : les dates, le titre de la réservation et, quand le calendrier les fournit, le code de réservation et les quatre derniers chiffres du téléphone du voyageur. Un séjour est oublié deux jours après le départ.
+- Ces informations ne sortent de Jeedom que par les actions que vous configurez vous-même, par exemple une notification qui utilise `#code#` ou `#tel4#`.
+- Les adresses iCal sont enregistrées dans la configuration du logement, donc aussi dans vos sauvegardes Jeedom. Elles donnent accès à vos réservations : ne les partagez pas, et régénérez-les sur le site de réservation en cas de doute.
+- Le plugin n'écrit que dans son propre dossier et dans son journal.
+
 ## Configuration du plugin
 
 Plugins → Gestion des plugins → Location saisonnière :
@@ -133,6 +153,10 @@ Plugins → Gestion des plugins → Location saisonnière :
 - **Lecture des calendriers toutes les** : 30 minutes par défaut, 5 au minimum.
 - **Alerter si un calendrier n'est plus lu depuis** : 6 heures par défaut, 0 pour désactiver.
 - **Mode développeur** : affiche dans l'onglet Séjours un outil qui crée un faux séjour de quelques minutes (`demo.ics`), pour observer les déclenchements.
+
+## Compatibilité
+
+Jeedom 4.4 ou plus récent. Le plugin n'a ni dépendance ni démon.
 
 ## Limites connues
 

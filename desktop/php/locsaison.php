@@ -350,6 +350,9 @@ $devMode = (config::byKey('devMode', 'locsaison', 0) == 1);
 						<li>{{Le mot-clé}} <code>message</code> {{écrit dans le centre de messages de Jeedom, pratique pour un premier essai :}} <code>Arrivée #logement# le #arrivee# (#nuits# nuits)</code></li>
 					</ul>
 
+					<legend><i class="fas fa-user-shield"></i> {{Données personnelles}}</legend>
+					<p>{{Le plugin lit les calendriers directement depuis votre Jeedom et n'envoie aucune donnée à son auteur ni à un tiers. Il conserve dans Jeedom les dates des séjours, le titre de la réservation et, quand le calendrier les fournit, le code de réservation et les quatre derniers chiffres du téléphone du voyageur, jusqu'à deux jours après le départ. Ces informations ne sortent de Jeedom que par les actions que vous configurez vous-même (une notification, par exemple).}}</p>
+
 					<legend><i class="fas fa-question"></i> {{Questions fréquentes}}</legend>
 					<p><strong>{{Des jours bloqués apparaissent comme des séjours.}}</strong> {{Ajoutez leur titre dans « Libellés à ignorer », séparé par un point-virgule. Booking donne le même titre aux réservations et aux jours fermés : ils ne peuvent pas être distingués.}}</p>
 					<p><strong>{{Une action est partie avec une minute de retard.}}</strong> {{C'est normal : l'état des séjours est réévalué une fois par minute.}}</p>

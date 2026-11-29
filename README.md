@@ -4,7 +4,7 @@ Identifiant du plugin : `locsaison`.
 
 Le plugin lit les calendriers iCal d'un logement (Airbnb, Booking...) et en déduit son état : libre, en préparation, occupé. Il lance vos actions Jeedom avant l'arrivée, à l'arrivée et au départ des voyageurs.
 
-La documentation d'utilisation est dans [docs/fr_FR/index.md](docs/fr_FR/index.md).
+Documentation : [français](docs/fr_FR/index.md), [English](docs/en_US/index.md). Jeedom 4.4 minimum.
 
 ## Tester sans le Market
 
@@ -56,6 +56,7 @@ docker exec -u www-data jeedom-locsaison-test php /var/www/html/plugins/locsaiso
 ```
 
 - `run.php` vérifie la lecture iCal et la logique des séjours, sans Jeedom (il tourne aussi en local : `php tests/run.php`).
+- `i18n.php` vérifie les champs obligatoires de `info.json` et que chaque texte de l'interface a sa traduction (`php tests/i18n.php`).
 - `integration.php` crée un logement temporaire dans Jeedom, vérifie les commandes, les déclenchements, le test des liens et des actions, la tuile et l'alerte de calendrier non lu, puis le supprime. Il dure environ deux minutes.
 
 ## Installer sur une box (Luna...)
@@ -72,6 +73,16 @@ docker exec -u www-data jeedom-locsaison-test php /var/www/html/plugins/locsaiso
 
 Autre possibilité : source « Fichier » avec une archive nommée `locsaison.zip` qui contient `plugin_info` à sa racine.
 
+Les deux tests sans Jeedom sont lancés automatiquement par GitHub à chaque modification, sur PHP 7.4, 8.0, 8.2 et 8.3 (`.github/workflows/tests.yml`).
+
+## Traduire
+
+Les textes de l'interface sont en français dans le code. Leur traduction anglaise est dans `core/i18n/en_US.json`, rangée par fichier. Après avoir ajouté ou modifié un texte, `php tests/i18n.php` liste ceux qui restent à traduire. Dans `desktop/js/locsaison.js`, une traduction ne doit pas contenir d'apostrophe.
+
+## Documentation en ligne
+
+`info.json` pointe vers `https://choquereau.github.io/jeedom-locsaison/<langue>/`. Ces liens fonctionnent dès que GitHub Pages est activé sur le dossier `docs` de la branche `main` (le dépôt doit alors être public). Pour héberger la documentation ailleurs, il suffit de changer les quatre liens `documentation*` et `changelog*`.
+
 ## Organisation du code
 
 | Fichier | Rôle |
@@ -81,5 +92,7 @@ Autre possibilité : source « Fichier » avec une archive nommée `locsaison.zi
 | `core/class/locsaison.class.php` | Équipement Jeedom : synchronisation, commandes, exécution des actions |
 | `core/ajax/locsaison.ajax.php` | Appels de la page du plugin |
 | `core/template/` | Tuile du dashboard et de la version mobile |
+| `core/i18n/` | Traductions de l'interface |
+| `docs/` | Documentation et captures d'écran, par langue |
 | `desktop/` | Page de configuration |
 | `tests/` | Tests et environnement Docker |

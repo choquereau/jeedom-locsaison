@@ -1,19 +1,25 @@
 {
 	"id": "locsaison",
 	"name": "Location saisonnière",
-	"pluginVersion": "0.3.0",
+	"pluginVersion": "1.0.0",
 	"description": {
-		"fr_FR": "Pilotez vos logements en location saisonnière à partir de leurs calendriers iCal (Airbnb, Booking...). Le plugin suit les réservations, indique si le logement est occupé et lance vos actions avant l'arrivée, à l'arrivée et au départ des voyageurs."
+		"fr_FR": "Pilotez vos logements en location saisonnière à partir de leurs calendriers iCal (Airbnb, Booking...). Le plugin suit les réservations, indique si le logement est libre, en préparation ou occupé, et lance vos actions avant l'arrivée, à l'arrivée, au départ ou à tout autre délai de votre choix.",
+		"en_US": "Run your short-term rental properties from their iCal calendars (Airbnb, Booking...). The plugin follows the bookings, tells whether the property is vacant, being prepared or occupied, and runs your actions before arrival, on arrival, on departure or at any other delay you choose."
 	},
 	"licence": "AGPL",
 	"author": "choquereau",
-	"require": "4.2",
+	"require": "4.4",
 	"category": "organization",
 	"hasDependency": false,
 	"hasOwnDeamon": false,
 	"maxDependancyInstallTime": 0,
+	"changelog": "https://choquereau.github.io/jeedom-locsaison/#language#/changelog",
+	"documentation": "https://choquereau.github.io/jeedom-locsaison/#language#/",
+	"changelog_beta": "https://choquereau.github.io/jeedom-locsaison/#language#/changelog",
+	"documentation_beta": "https://choquereau.github.io/jeedom-locsaison/#language#/",
 	"language": [
-		"fr_FR"
+		"fr_FR",
+		"en_US"
 	],
 	"compatibility": [
 		"smart",

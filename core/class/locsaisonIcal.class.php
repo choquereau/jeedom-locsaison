@@ -2,9 +2,11 @@
 
 class locsaisonIcal {
 
+	const ERROR_NOT_ICAL = 1001;
+
 	public static function parse($_content, $_timezone) {
 		if (!is_string($_content) || stripos($_content, 'BEGIN:VCALENDAR') === false) {
-			throw new Exception('l\'adresse ne renvoie pas un calendrier iCal (est-ce bien le lien d\'export ?)');
+			throw new Exception('not an iCal calendar', self::ERROR_NOT_ICAL);
 		}
 		$tz = new DateTimeZone($_timezone);
 		$events = array();
