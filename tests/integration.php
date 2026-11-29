@@ -34,13 +34,20 @@ function waitUntil($_timestamp) {
 	}
 }
 
+foreach (user::all() as $user) {
+	if ($user->getProfils() == 'admin' && $user->getEnable() == 1) {
+		$_SESSION['user'] = $user;
+		break;
+	}
+}
+
 $plugin = plugin::byId('locsaison');
 if ($plugin->isActive() != 1) {
 	$plugin->setIsEnable(1);
 }
 check('plugin actif', plugin::byId('locsaison')->isActive() == 1);
 
-foreach (array('ls_prep', 'ls_arrival', 'ls_departure') as $name) {
+foreach (array('ls_prep', 'ls_arrival', 'ls_departure', 'ls_alert', 'ls_manual') as $name) {
 	$dataStore = dataStore::byTypeLinkIdKey('scenario', -1, $name);
 	if (is_object($dataStore)) {
 		$dataStore->remove();
@@ -59,10 +66,11 @@ $eqLogic->setConfiguration('icalUrls', 'demo.ics');
 $eqLogic->setConfiguration('actionPreArrival', array(array('cmd' => 'variable', 'options' => array('name' => 'ls_prep', 'value' => 'prep #logement# #code# #tel4#'))));
 $eqLogic->setConfiguration('actionArrival', array(array('cmd' => 'variable', 'options' => array('name' => 'ls_arrival', 'value' => 'arrivee #arrivee#'))));
 $eqLogic->setConfiguration('actionDeparture', array(array('cmd' => 'variable', 'options' => array('name' => 'ls_departure', 'value' => 'depart #depart#'))));
+$eqLogic->setConfiguration('actionSyncAlert', array(array('cmd' => 'variable', 'options' => array('name' => 'ls_alert', 'value' => 'alerte #logement# #derniere_synchro#'))));
 $eqLogic->save();
 
 try {
-	check('15 commandes créées', count($eqLogic->getCmd()) == 15);
+	check('16 commandes créées', count($eqLogic->getCmd()) == 16);
 	check('valeurs par défaut', $eqLogic->getConfiguration('checkinTime') == '15:00' && $eqLogic->getConfiguration('checkoutTime') == '11:00' && $eqLogic->getConfiguration('preArrivalHours') == 3 && $eqLogic->getConfiguration('ignoreKeywords') == 'Airbnb (Not available)');
 	check('synchronisation réussie', info($eqLogic, 'sync_ok') == 1);
 	check('phase préparation', info($eqLogic, 'phase') == 'preparation' && info($eqLogic, 'preparation') == 1 && info($eqLogic, 'occupied') == 0);
@@ -71,6 +79,21 @@ try {
 	check('action de préparation exécutée avec ses variables', variable('ls_prep') == 'prep ' . $eqLogic->getName() . ' HMDEMO0001 1234');
 	check('arrivée pas encore déclenchée', variable('ls_arrival') === null);
 	check('liste des séjours', count($eqLogic->upcomingStays()) == 1);
+
+	$preview = locsaison::previewSources('demo.ics', array('checkinTime' => '15:00', 'checkoutTime' => '11:00', 'preArrivalHours' => 3, 'ignoreKeywords' => ''));
+	check('test des liens : calendrier lu', $preview['ok'] === true && count($preview['stays']) == 1 && $preview['sources'][0]['events'] == 1 && $preview['sources'][0]['ignored'] == 0);
+	$preview = locsaison::previewSources('demo.ics', array('ignoreKeywords' => 'Reserved'));
+	check('test des liens : libellé ignoré', $preview['ok'] === true && count($preview['stays']) == 0 && $preview['sources'][0]['ignored'] == 1);
+	$preview = locsaison::previewSources("demo.ics\nabsent.ics", array());
+	check('test des liens : erreur par source', $preview['ok'] === false && $preview['sources'][0]['ok'] === true && $preview['sources'][1]['ok'] === false && $preview['sources'][1]['error'] != '');
+
+	$manual = $eqLogic->testActions('departure', array(array('cmd' => 'variable', 'options' => array('name' => 'ls_manual', 'value' => 'manuel #logement# #code#'))));
+	check('test manuel des actions', $manual['executed'] == 1 && count($manual['errors']) == 0 && $manual['fictitious'] === false && variable('ls_manual') == 'manuel ' . $eqLogic->getName() . ' HMDEMO0001');
+	check('test manuel : le départ réel n\'est pas déclenché', variable('ls_departure') === null);
+
+	$html = $eqLogic->toHtml('dashboard');
+	check('tuile dashboard', strpos($html, 'locsaisonWidget') !== false && strpos($html, 'data-phase="preparation"') !== false && strpos($html, 'label-warning') !== false && strpos($html, 'data-eqLogic_id="' . $eqLogic->getId() . '"') !== false);
+	check('tuile mobile', strpos($eqLogic->toHtml('mobile'), 'locsaisonWidget') !== false);
 
 	waitUntil($start + 62);
 	locsaison::cron();
@@ -87,9 +110,43 @@ try {
 	check('phase libre', info($eqLogic, 'phase') == 'libre' && info($eqLogic, 'occupied') == 0);
 	check('action de départ exécutée', variable('ls_departure') == 'depart ' . $demo['checkout']);
 
+	check('tuile libre après le séjour', strpos($eqLogic->toHtml('dashboard'), 'data-phase="libre"') !== false);
+	$health = locsaison::health();
+	$mine = null;
+	foreach ($health as $entry) {
+		if (strpos($entry['test'], $eqLogic->getName()) !== false) {
+			$mine = $entry;
+		}
+	}
+	check('santé : calendrier lu', is_array($mine) && $mine['state'] === true);
+
 	$eqLogic->setConfiguration('icalUrls', 'absent.ics');
 	$eqLogic->save();
 	check('source en échec signalée', info($eqLogic, 'sync_ok') == 0);
+	check('pas d\'alerte tant que le délai n\'est pas dépassé', info($eqLogic, 'sync_stale') == 0 && variable('ls_alert') === null);
+
+	$staleSince = time() - 7 * 3600;
+	$eqLogic->setCache('lastSyncOk', $staleSince);
+	$eqLogic->tick(true);
+	check('alerte calendrier non lu', info($eqLogic, 'sync_stale') == 1 && variable('ls_alert') == 'alerte ' . $eqLogic->getName() . ' ' . date('d/m/Y H:i', $staleSince));
+	check('tuile : calendrier non lu', strpos($eqLogic->toHtml('dashboard'), 'label-danger') !== false);
+	$found = false;
+	foreach (message::byPlugin('locsaison') as $message) {
+		if (strpos($message->getMessage(), $eqLogic->getName()) !== false) {
+			$found = true;
+			$message->remove();
+		}
+	}
+	check('message ajouté au centre de messages', $found);
+	$alert = dataStore::byTypeLinkIdKey('scenario', -1, 'ls_alert');
+	$alert->remove();
+	$eqLogic->tick(true);
+	check('alerte lancée une seule fois', variable('ls_alert') === null);
+
+	locsaison::writeDemoCalendar(30, 30);
+	$eqLogic->setConfiguration('icalUrls', 'demo.ics');
+	$eqLogic->save();
+	check('retour à la normale', info($eqLogic, 'sync_stale') == 0 && info($eqLogic, 'sync_ok') == 1);
 } finally {
 	$eqLogic->remove();
 	@unlink(locsaison::dataPath() . '/demo.ics');

@@ -70,6 +70,7 @@ class locsaison extends eqLogic {
 			'phone_last4' => array('name' => __('Téléphone (4 derniers chiffres)', __FILE__), 'type' => 'info', 'subType' => 'string', 'visible' => 0),
 			'last_sync' => array('name' => __('Dernière synchronisation', __FILE__), 'type' => 'info', 'subType' => 'string', 'visible' => 0),
 			'sync_ok' => array('name' => __('Synchronisation OK', __FILE__), 'type' => 'info', 'subType' => 'binary', 'visible' => 0),
+			'sync_stale' => array('name' => __('Calendrier non lu', __FILE__), 'type' => 'info', 'subType' => 'binary', 'visible' => 0),
 			'refresh' => array('name' => __('Rafraîchir', __FILE__), 'type' => 'action', 'subType' => 'other', 'visible' => 1),
 		);
 	}
@@ -92,11 +93,29 @@ class locsaison extends eqLogic {
 		return $_default;
 	}
 
+	private static function actionLists() {
+		return array(
+			'prep' => 'actionPreArrival',
+			'arrival' => 'actionArrival',
+			'departure' => 'actionDeparture',
+			'cancel' => 'actionDeparture',
+			'alert' => 'actionSyncAlert',
+		);
+	}
+
+	private static function sourceLabel($_source) {
+		if (preg_match('#^https?://#i', $_source)) {
+			$host = parse_url($_source, PHP_URL_HOST);
+			return ($host != '') ? preg_replace('/^www\./i', '', $host) : __('adresse invalide', __FILE__);
+		}
+		return basename($_source);
+	}
+
 	private static function download($_source) {
 		if (!preg_match('#^https?://#i', $_source)) {
 			$path = self::dataPath() . '/' . basename($_source);
 			if (!is_file($path)) {
-				throw new Exception(__('Fichier introuvable dans le dossier data du plugin', __FILE__) . ' : ' . basename($_source));
+				throw new Exception(__('ce n\'est pas une adresse http(s) et aucun fichier de ce nom n\'existe dans le dossier data du plugin', __FILE__));
 			}
 			return file_get_contents($path);
 		}
@@ -118,12 +137,143 @@ class locsaison extends eqLogic {
 		$code = (int) curl_getinfo($curl, CURLINFO_HTTP_CODE);
 		curl_close($curl);
 		if ($content === false) {
-			throw new Exception(__('Téléchargement impossible', __FILE__) . ' : ' . $error);
+			throw new Exception(__('site injoignable depuis Jeedom', __FILE__) . ' (' . $error . ')');
+		}
+		if (in_array($code, array(401, 403, 404, 410))) {
+			throw new Exception(__('lien refusé par le site', __FILE__) . ' (HTTP ' . $code . ') : ' . __('il a peut-être été régénéré ou supprimé, recopiez le lien d\'export', __FILE__));
+		}
+		if ($code == 429) {
+			throw new Exception(__('trop de lectures rapprochées, le site demande d\'attendre', __FILE__) . ' (HTTP 429)');
+		}
+		if ($code >= 500) {
+			throw new Exception(__('le site de réservation est momentanément indisponible', __FILE__) . ' (HTTP ' . $code . ')');
 		}
 		if ($code != 200) {
-			throw new Exception(__('Réponse HTTP inattendue', __FILE__) . ' : ' . $code);
+			throw new Exception(__('réponse inattendue du site', __FILE__) . ' (HTTP ' . $code . ')');
 		}
 		return $content;
+	}
+
+	private static function readSources(array $_sources, $_timezone) {
+		$reports = array();
+		foreach ($_sources as $source) {
+			$report = array('label' => self::sourceLabel($source), 'ok' => true, 'events' => array(), 'error' => '');
+			try {
+				$report['events'] = locsaisonIcal::parse(self::download($source), $_timezone);
+			} catch (Exception $e) {
+				$report['ok'] = false;
+				$report['error'] = $e->getMessage();
+			}
+			$reports[] = $report;
+		}
+		return $reports;
+	}
+
+	private static function formatStays(array $_stays, $_now) {
+		$rows = array();
+		foreach ($_stays as $stay) {
+			$status = __('À venir', __FILE__);
+			if ($_now >= $stay['checkout']) {
+				$status = __('Terminé', __FILE__);
+			} elseif ($_now >= $stay['checkin']) {
+				$status = __('En cours', __FILE__);
+			} elseif ($_now >= $stay['prepTs']) {
+				$status = __('Préparation', __FILE__);
+			}
+			$rows[] = array(
+				'checkin' => date(self::DATE_FORMAT, $stay['checkin']),
+				'checkout' => date(self::DATE_FORMAT, $stay['checkout']),
+				'preparation' => date(self::DATE_FORMAT, $stay['prepTs']),
+				'nights' => $stay['nights'],
+				'summary' => $stay['summary'],
+				'code' => $stay['code'],
+				'status' => $status,
+			);
+		}
+		return $rows;
+	}
+
+	private static function relativeDelay($_seconds) {
+		if ($_seconds < 3600) {
+			return __('dans', __FILE__) . ' ' . max(1, (int) round($_seconds / 60)) . ' min';
+		}
+		if ($_seconds < 172800) {
+			return __('dans', __FILE__) . ' ' . (int) round($_seconds / 3600) . ' h';
+		}
+		return __('dans', __FILE__) . ' ' . (int) round($_seconds / 86400) . ' j';
+	}
+
+	public static function previewSources($_sources, array $_settings) {
+		$sources = self::splitList($_sources, '/[\r\n]+/');
+		if (count($sources) == 0) {
+			throw new Exception(__('Saisissez au moins une adresse iCal', __FILE__));
+		}
+		$now = time();
+		$timezone = date_default_timezone_get();
+		$keywords = self::splitList(isset($_settings['ignoreKeywords']) ? $_settings['ignoreKeywords'] : '', '/;/');
+		$reports = self::readSources($sources, $timezone);
+		$summary = array();
+		$calendars = array();
+		$ok = true;
+		foreach ($reports as $report) {
+			$ignored = 0;
+			foreach ($report['events'] as $event) {
+				if (locsaisonEngine::isIgnored($event['summary'], $keywords)) {
+					$ignored++;
+				}
+			}
+			$summary[] = array(
+				'label' => $report['label'],
+				'ok' => $report['ok'],
+				'error' => $report['error'],
+				'events' => count($report['events']),
+				'ignored' => $ignored,
+			);
+			$calendars[] = $report['events'];
+			$ok = $ok && $report['ok'];
+		}
+		$rows = array();
+		if ($ok) {
+			$hours = str_replace(',', '.', (string) (isset($_settings['preArrivalHours']) ? $_settings['preArrivalHours'] : 3));
+			$stays = locsaisonEngine::buildStays($calendars, array(
+				'timezone' => $timezone,
+				'checkinTime' => self::normalizeTime(isset($_settings['checkinTime']) ? $_settings['checkinTime'] : '', '15:00'),
+				'checkoutTime' => self::normalizeTime(isset($_settings['checkoutTime']) ? $_settings['checkoutTime'] : '', '11:00'),
+				'ignoreKeywords' => $keywords,
+			), $now);
+			$result = locsaisonEngine::tick($stays, array(), $now, array(
+				'prepHours' => is_numeric($hours) ? (float) $hours : 3,
+				'initialized' => true,
+				'feedFresh' => false,
+				'timezone' => $timezone,
+			));
+			$rows = self::formatStays($result['stays'], $now);
+		}
+		return array('ok' => $ok, 'sources' => $summary, 'stays' => $rows);
+	}
+
+	public static function health() {
+		$results = array();
+		foreach (self::byType(__CLASS__, true) as $eqLogic) {
+			$last = (int) $eqLogic->getCache('lastSyncOk', 0);
+			$stale = ((int) $eqLogic->getCache('stale', 0) == 1);
+			$configured = (count(self::splitList($eqLogic->getConfiguration('icalUrls'), '/[\r\n]+/')) > 0);
+			$result = ($last > 0) ? __('Lu le', __FILE__) . ' ' . date(self::DATE_FORMAT, $last) : __('Jamais lu', __FILE__);
+			$advice = '';
+			if (!$configured) {
+				$result = __('Aucune adresse iCal', __FILE__);
+				$advice = __('Renseignez une adresse iCal dans le logement', __FILE__);
+			} elseif ($stale || $last == 0) {
+				$advice = __('Ouvrez le logement et utilisez Tester les liens pour voir l\'erreur', __FILE__);
+			}
+			$results[] = array(
+				'test' => __('Calendrier', __FILE__) . ' ' . $eqLogic->getName(),
+				'result' => $result,
+				'advice' => $advice,
+				'state' => ($configured && $last > 0 && !$stale),
+			);
+		}
+		return $results;
 	}
 
 	public function preInsert() {
@@ -186,6 +336,7 @@ class locsaison extends eqLogic {
 		}
 		$now = time();
 		$synced = $this->synchronize($_forceSync, $now);
+		$this->checkStale($now);
 		$stays = $this->getCache('stays', null);
 		if (!is_array($stays)) {
 			return;
@@ -206,27 +357,92 @@ class locsaison extends eqLogic {
 		}
 		$now = time();
 		$result = $this->evaluate($stays, $now, false);
-		$rows = array();
-		foreach ($result['stays'] as $stay) {
-			$status = __('À venir', __FILE__);
-			if ($now >= $stay['checkout']) {
-				$status = __('Terminé', __FILE__);
-			} elseif ($now >= $stay['checkin']) {
-				$status = __('En cours', __FILE__);
-			} elseif ($now >= $stay['prepTs']) {
-				$status = __('Préparation', __FILE__);
-			}
-			$rows[] = array(
-				'checkin' => date(self::DATE_FORMAT, $stay['checkin']),
-				'checkout' => date(self::DATE_FORMAT, $stay['checkout']),
-				'preparation' => date(self::DATE_FORMAT, $stay['prepTs']),
-				'nights' => $stay['nights'],
-				'summary' => $stay['summary'],
-				'code' => $stay['code'],
-				'status' => $status,
+		return self::formatStays($result['stays'], $now);
+	}
+
+	public function testActions($_type, $_actions = null) {
+		$lists = self::actionLists();
+		if (!isset($lists[$_type]) || $_type == 'cancel') {
+			throw new Exception(__('Type d\'actions inconnu', __FILE__) . ' : ' . $_type);
+		}
+		$actions = is_array($_actions) ? jeedom::fromHumanReadable($_actions) : $this->getConfiguration($lists[$_type], array());
+		$stay = null;
+		$stays = $this->getCache('stays', null);
+		if (is_array($stays)) {
+			$result = $this->evaluate($stays, time(), false);
+			$stay = $result['state']['reference'];
+		}
+		$fictitious = ($stay === null);
+		if ($fictitious) {
+			$checkin = strtotime('tomorrow ' . $this->getConfiguration('checkinTime', '15:00'));
+			$stay = array(
+				'summary' => __('Réservation d\'exemple', __FILE__),
+				'checkin' => $checkin,
+				'checkout' => strtotime(date('Y-m-d', $checkin + 3 * 86400) . ' ' . $this->getConfiguration('checkoutTime', '11:00')),
+				'nights' => 3,
+				'code' => 'HMEXEMPLE',
+				'phone4' => '0000',
 			);
 		}
-		return $rows;
+		$errors = array();
+		$executed = $this->executeActions($actions, $this->tagsFor($stay), $errors);
+		log::add(__CLASS__, 'info', $this->getHumanName() . ' : ' . __('test manuel des actions', __FILE__) . ' ' . $lists[$_type] . ' (' . $executed . ')');
+		return array(
+			'executed' => $executed,
+			'errors' => $errors,
+			'fictitious' => $fictitious,
+			'stay' => date(self::DATE_FORMAT, $stay['checkin']) . ' → ' . date(self::DATE_FORMAT, $stay['checkout']),
+		);
+	}
+
+	public function toHtml($_version = 'dashboard') {
+		$replace = $this->preToHtml($_version);
+		if (!is_array($replace)) {
+			return $replace;
+		}
+		$version = jeedom::versionAlias($_version);
+		$template = getTemplate('core', $version, 'locsaison', __CLASS__);
+		if ($template == '') {
+			return parent::toHtml($_version);
+		}
+		$now = time();
+		$state = $this->getCache('widgetState', null);
+		$labels = array(
+			'libre' => array(__('Libre', __FILE__), 'label-info'),
+			'preparation' => array(__('Préparation', __FILE__), 'label-warning'),
+			'occupe' => array(__('Occupé', __FILE__), 'label-success'),
+		);
+		$phase = (is_array($state) && isset($labels[$state['phase']])) ? $state['phase'] : 'libre';
+		$lines = array();
+		if (!is_array($state)) {
+			$lines[] = __('Calendrier pas encore lu', __FILE__);
+		} elseif ($phase == 'occupe') {
+			$lines[] = __('Départ', __FILE__) . ' <strong>' . date('d/m H:i', $state['currentCheckout']) . '</strong> <span class="locsaisonDelay">' . self::relativeDelay($state['currentCheckout'] - $now) . '</span>';
+			if ($state['nextCheckin'] > 0) {
+				$lines[] = __('Puis arrivée', __FILE__) . ' <strong>' . date('d/m H:i', $state['nextCheckin']) . '</strong>';
+			}
+		} elseif ($state['nextCheckin'] > 0) {
+			$lines[] = __('Arrivée', __FILE__) . ' <strong>' . date('d/m H:i', $state['nextCheckin']) . '</strong> <span class="locsaisonDelay">' . self::relativeDelay($state['nextCheckin'] - $now) . '</span>';
+			$lines[] = __('Départ', __FILE__) . ' <strong>' . date('d/m H:i', $state['nextCheckout']) . '</strong> <span class="locsaisonDelay">' . $state['nextNights'] . ' ' . (($state['nextNights'] > 1) ? __('nuits', __FILE__) : __('nuit', __FILE__)) . '</span>';
+		} else {
+			$lines[] = __('Aucune réservation à venir', __FILE__);
+		}
+		if ((int) $this->getCache('stale', 0) == 1) {
+			$last = (int) $this->getCache('lastSyncOk', 0);
+			$lines[] = '<span class="label label-danger"><i class="fas fa-exclamation-triangle"></i> ' . __('Calendrier non lu', __FILE__) . (($last > 0) ? ' ' . __('depuis le', __FILE__) . ' ' . date('d/m H:i', $last) : '') . '</span>';
+		}
+		$html = '';
+		foreach ($lines as $line) {
+			$html .= '<div class="locsaisonLine">' . $line . '</div>';
+		}
+		$replace['#cmd#'] = template_replace(array(
+			'#phase#' => $phase,
+			'#phaseLabel#' => $labels[$phase][0],
+			'#phaseClass#' => $labels[$phase][1],
+			'#lines#' => $html,
+		), $template);
+		$replace['#eqLogic_class#'] = 'eqLogic_layout_default';
+		return $this->postToHtml($_version, template_replace($replace, getTemplate('core', $version, 'eqLogic')));
 	}
 
 	private function evaluate(array $_stays, $_now, $_feedFresh) {
@@ -245,21 +461,23 @@ class locsaison extends eqLogic {
 			return false;
 		}
 		$this->setCache('lastSyncTry', $_now);
+		if ((int) $this->getCache('firstSyncTry', 0) == 0) {
+			$this->setCache('firstSyncTry', $_now);
+		}
 		$sources = self::splitList($this->getConfiguration('icalUrls'), '/[\r\n]+/');
 		if (count($sources) == 0) {
 			$this->checkAndUpdateCmd('sync_ok', 0);
 			return false;
 		}
 		$timezone = date_default_timezone_get();
-		try {
-			$calendars = array();
-			foreach ($sources as $source) {
-				$calendars[] = locsaisonIcal::parse(self::download($source), $timezone);
+		$calendars = array();
+		foreach (self::readSources($sources, $timezone) as $report) {
+			if (!$report['ok']) {
+				log::add(__CLASS__, 'warning', $this->getHumanName() . ' : ' . __('synchronisation échouée, dernier calendrier connu conservé', __FILE__) . ' (' . $report['label'] . ' : ' . $report['error'] . ')');
+				$this->checkAndUpdateCmd('sync_ok', 0);
+				return false;
 			}
-		} catch (Exception $e) {
-			log::add(__CLASS__, 'warning', $this->getHumanName() . ' : ' . __('synchronisation échouée, dernier calendrier connu conservé', __FILE__) . ' (' . $e->getMessage() . ')');
-			$this->checkAndUpdateCmd('sync_ok', 0);
-			return false;
+			$calendars[] = $report['events'];
 		}
 		$stays = locsaisonEngine::buildStays($calendars, array(
 			'timezone' => $timezone,
@@ -268,10 +486,44 @@ class locsaison extends eqLogic {
 			'ignoreKeywords' => self::splitList($this->getConfiguration('ignoreKeywords'), '/;/'),
 		), $_now);
 		$this->setCache('stays', $stays);
+		$this->setCache('lastSyncOk', $_now);
 		$this->checkAndUpdateCmd('sync_ok', 1);
 		$this->checkAndUpdateCmd('last_sync', date(self::DATE_FORMAT, $_now));
 		log::add(__CLASS__, 'debug', $this->getHumanName() . ' : ' . count($stays) . ' ' . __('séjour(s) lu(s)', __FILE__));
 		return true;
+	}
+
+	private function checkStale($_now) {
+		$hours = (float) str_replace(',', '.', (string) config::byKey('staleHours', __CLASS__, 6));
+		$configured = (count(self::splitList($this->getConfiguration('icalUrls'), '/[\r\n]+/')) > 0);
+		$last = (int) $this->getCache('lastSyncOk', 0);
+		$reference = ($last > 0) ? $last : (int) $this->getCache('firstSyncTry', 0);
+		$stale = ($hours > 0 && $configured && $reference > 0 && ($_now - $reference) > $hours * 3600);
+		$known = $this->getCache('stale', '');
+		$wasStale = ((int) $known == 1);
+		if ($known !== '' && $stale == $wasStale) {
+			return;
+		}
+		if ($known === '' && !$stale) {
+			$this->setCache('stale', 0);
+			$this->checkAndUpdateCmd('sync_stale', 0);
+			return;
+		}
+		$this->setCache('stale', $stale ? 1 : 0);
+		$this->checkAndUpdateCmd('sync_stale', $stale ? 1 : 0);
+		$this->refreshWidget();
+		if (!$stale) {
+			log::add(__CLASS__, 'info', $this->getHumanName() . ' : ' . __('le calendrier est de nouveau lu', __FILE__));
+			return;
+		}
+		$since = ($last > 0) ? date(self::DATE_FORMAT, $last) : __('jamais', __FILE__);
+		$text = $this->getHumanName() . ' : ' . __('le calendrier des réservations n\'est plus lu. Dernière lecture réussie', __FILE__) . ' : ' . $since . '. ' . __('Les prochains séjours peuvent être manqués', __FILE__) . '.';
+		log::add(__CLASS__, 'error', $text);
+		message::add(__CLASS__, $text, '', 'locsaison::stale::' . $this->getId());
+		$errors = array();
+		$tags = $this->tagsFor(null);
+		$tags['#derniere_synchro#'] = $since;
+		$this->executeActions($this->getConfiguration('actionSyncAlert', array()), $tags, $errors);
 	}
 
 	private function publish(array $_state, $_force) {
@@ -306,15 +558,59 @@ class locsaison extends eqLogic {
 		foreach ($values as $logicalId => $value) {
 			$this->checkAndUpdateCmd($logicalId, $value);
 		}
+		$this->setCache('widgetState', array(
+			'phase' => $_state['phase'],
+			'currentCheckout' => ($current !== null) ? $current['checkout'] : 0,
+			'nextCheckin' => ($next !== null) ? $next['checkin'] : 0,
+			'nextCheckout' => ($next !== null) ? $next['checkout'] : 0,
+			'nextNights' => ($next !== null) ? $next['nights'] : 0,
+		));
+		$this->refreshWidget();
+	}
+
+	private function tagsFor($_stay) {
+		$has = is_array($_stay);
+		$last = (int) $this->getCache('lastSyncOk', 0);
+		return array(
+			'#logement#' => $this->getName(),
+			'#arrivee#' => $has ? date(self::DATE_FORMAT, $_stay['checkin']) : '',
+			'#depart#' => $has ? date(self::DATE_FORMAT, $_stay['checkout']) : '',
+			'#nuits#' => $has ? $_stay['nights'] : '',
+			'#reservation#' => $has ? $_stay['summary'] : '',
+			'#code#' => $has ? $_stay['code'] : '',
+			'#tel4#' => $has ? $_stay['phone4'] : '',
+			'#derniere_synchro#' => ($last > 0) ? date(self::DATE_FORMAT, $last) : __('jamais', __FILE__),
+		);
+	}
+
+	private function executeActions($_actions, array $_tags, array &$_errors) {
+		if (!is_array($_actions)) {
+			return 0;
+		}
+		$executed = 0;
+		foreach ($_actions as $action) {
+			if (!is_array($action) || !isset($action['cmd']) || trim((string) $action['cmd']) === '') {
+				continue;
+			}
+			try {
+				$options = array();
+				if (isset($action['options']) && is_array($action['options'])) {
+					foreach ($action['options'] as $key => $value) {
+						$options[$key] = is_string($value) ? str_replace(array_keys($_tags), array_values($_tags), $value) : $value;
+					}
+				}
+				scenarioExpression::createAndExec('action', $action['cmd'], $options);
+				$executed++;
+			} catch (Throwable $e) {
+				$_errors[] = $action['cmd'] . ' : ' . $e->getMessage();
+				log::add(__CLASS__, 'error', $this->getHumanName() . ' : ' . __('erreur lors de l\'exécution de', __FILE__) . ' ' . $action['cmd'] . ' : ' . $e->getMessage());
+			}
+		}
+		return $executed;
 	}
 
 	private function runEvent(array $_event) {
-		$lists = array(
-			'prep' => 'actionPreArrival',
-			'arrival' => 'actionArrival',
-			'departure' => 'actionDeparture',
-			'cancel' => 'actionDeparture',
-		);
+		$lists = self::actionLists();
 		$labels = array(
 			'prep' => __('préparation avant arrivée', __FILE__),
 			'arrival' => __('arrivée', __FILE__),
@@ -323,35 +619,8 @@ class locsaison extends eqLogic {
 		);
 		$stay = $_event['stay'];
 		log::add(__CLASS__, 'info', $this->getHumanName() . ' : ' . $labels[$_event['type']] . ' (' . date(self::DATE_FORMAT, $stay['checkin']) . ' → ' . date(self::DATE_FORMAT, $stay['checkout']) . ')');
-		$tags = array(
-			'#logement#' => $this->getName(),
-			'#arrivee#' => date(self::DATE_FORMAT, $stay['checkin']),
-			'#depart#' => date(self::DATE_FORMAT, $stay['checkout']),
-			'#nuits#' => $stay['nights'],
-			'#reservation#' => $stay['summary'],
-			'#code#' => $stay['code'],
-			'#tel4#' => $stay['phone4'],
-		);
-		$actions = $this->getConfiguration($lists[$_event['type']], array());
-		if (!is_array($actions)) {
-			return;
-		}
-		foreach ($actions as $action) {
-			if (!is_array($action) || !isset($action['cmd']) || $action['cmd'] === '') {
-				continue;
-			}
-			try {
-				$options = array();
-				if (isset($action['options']) && is_array($action['options'])) {
-					foreach ($action['options'] as $key => $value) {
-						$options[$key] = is_string($value) ? str_replace(array_keys($tags), array_values($tags), $value) : $value;
-					}
-				}
-				scenarioExpression::createAndExec('action', $action['cmd'], $options);
-			} catch (Throwable $e) {
-				log::add(__CLASS__, 'error', $this->getHumanName() . ' : ' . __('erreur lors de l\'exécution de', __FILE__) . ' ' . $action['cmd'] . ' : ' . $e->getMessage());
-			}
-		}
+		$errors = array();
+		$this->executeActions($this->getConfiguration($lists[$_event['type']], array()), $this->tagsFor($stay), $errors);
 	}
 }
 

@@ -5,6 +5,7 @@ if (!isConnect('admin')) {
 $plugin = plugin::byId('locsaison');
 sendVarToJS('eqType', $plugin->getId());
 $eqLogics = eqLogic::byType($plugin->getId());
+$devMode = (config::byKey('devMode', 'locsaison', 0) == 1);
 ?>
 
 <div class="row row-overflow">
@@ -67,6 +68,7 @@ $eqLogics = eqLogic::byType($plugin->getId());
 			<li role="presentation"><a href="#actiontab" aria-controls="home" role="tab" data-toggle="tab"><i class="fas fa-play"></i> {{Actions}}</a></li>
 			<li role="presentation"><a href="#staytab" aria-controls="home" role="tab" data-toggle="tab"><i class="far fa-calendar-alt"></i> {{Séjours}}</a></li>
 			<li role="presentation"><a href="#commandtab" aria-controls="home" role="tab" data-toggle="tab"><i class="fas fa-list"></i> {{Commandes}}</a></li>
+			<li role="presentation"><a href="#helptab" aria-controls="home" role="tab" data-toggle="tab"><i class="fas fa-question-circle"></i> {{Aide}}</a></li>
 		</ul>
 		<div class="tab-content">
 			<div role="tabpanel" class="tab-pane active" id="eqlogictab">
@@ -123,7 +125,13 @@ $eqLogics = eqLogic::byType($plugin->getId());
 								</label>
 								<div class="col-sm-8">
 									<textarea class="eqLogicAttr form-control" rows="4" data-l1key="configuration" data-l2key="icalUrls" placeholder="https://www.airbnb.fr/calendar/ical/..."></textarea>
+									<span class="help-block">{{Collez ici le lien d'export du calendrier de l'annonce, un par ligne si le logement est sur plusieurs sites. L'onglet Aide indique où le trouver sur Airbnb et Booking.}}</span>
+									<a class="btn btn-sm btn-primary" id="bt_locsaisonTestSources"><i class="fas fa-check-double"></i> {{Tester les liens}}</a>
+									<span class="help-block">{{Le test lit les calendriers avec les réglages affichés, sans rien enregistrer ni déclencher.}}</span>
 								</div>
+							</div>
+							<div class="form-group">
+								<div class="col-sm-12" id="div_locsaisonSourceTest"></div>
 							</div>
 							<div class="form-group">
 								<label class="col-sm-4 control-label">{{Libellés à ignorer}}
@@ -175,13 +183,15 @@ $eqLogics = eqLogic::byType($plugin->getId());
 			<div role="tabpanel" class="tab-pane" id="actiontab">
 				<br>
 				<div class="alert alert-info">
-					{{Dans les options des actions (titre, message...), vous pouvez utiliser}} #logement#, #arrivee#, #depart#, #nuits#, #reservation#, #code# {{et}} #tel4#.
+					{{Chaque liste est lancée une seule fois par séjour. Dans les options des actions (titre, message...), vous pouvez utiliser}} #logement#, #arrivee#, #depart#, #nuits#, #reservation#, #code# {{et}} #tel4#.
+					{{« Tester ces actions » lance tout de suite les actions affichées, avec le prochain séjour connu.}}
 				</div>
 				<form class="form-horizontal">
 					<fieldset>
 						<legend>
 							<i class="fas fa-fire"></i> {{Avant l'arrivée (préparation)}}
 							<a class="btn btn-sm btn-success pull-right addAction" data-type="actionPreArrival"><i class="fas fa-plus-circle"></i> {{Ajouter une action}}</a>
+							<a class="btn btn-sm btn-default pull-right bt_locsaisonTestActions" data-type="actionPreArrival" data-test="prep" style="margin-right:5px;"><i class="fas fa-play"></i> {{Tester ces actions}}</a>
 						</legend>
 						<div id="div_actionPreArrival" class="col-xs-12"></div>
 					</fieldset>
@@ -191,6 +201,7 @@ $eqLogics = eqLogic::byType($plugin->getId());
 						<legend>
 							<i class="fas fa-sign-in-alt"></i> {{À l'arrivée}}
 							<a class="btn btn-sm btn-success pull-right addAction" data-type="actionArrival"><i class="fas fa-plus-circle"></i> {{Ajouter une action}}</a>
+							<a class="btn btn-sm btn-default pull-right bt_locsaisonTestActions" data-type="actionArrival" data-test="arrival" style="margin-right:5px;"><i class="fas fa-play"></i> {{Tester ces actions}}</a>
 						</legend>
 						<div id="div_actionArrival" class="col-xs-12"></div>
 					</fieldset>
@@ -200,8 +211,20 @@ $eqLogics = eqLogic::byType($plugin->getId());
 						<legend>
 							<i class="fas fa-sign-out-alt"></i> {{Au départ (ou si la réservation est annulée après la préparation)}}
 							<a class="btn btn-sm btn-success pull-right addAction" data-type="actionDeparture"><i class="fas fa-plus-circle"></i> {{Ajouter une action}}</a>
+							<a class="btn btn-sm btn-default pull-right bt_locsaisonTestActions" data-type="actionDeparture" data-test="departure" style="margin-right:5px;"><i class="fas fa-play"></i> {{Tester ces actions}}</a>
 						</legend>
 						<div id="div_actionDeparture" class="col-xs-12"></div>
+					</fieldset>
+				</form>
+				<form class="form-horizontal">
+					<fieldset>
+						<legend>
+							<i class="fas fa-exclamation-triangle"></i> {{Si le calendrier n'est plus lu}}
+							<a class="btn btn-sm btn-success pull-right addAction" data-type="actionSyncAlert"><i class="fas fa-plus-circle"></i> {{Ajouter une action}}</a>
+							<a class="btn btn-sm btn-default pull-right bt_locsaisonTestActions" data-type="actionSyncAlert" data-test="alert" style="margin-right:5px;"><i class="fas fa-play"></i> {{Tester ces actions}}</a>
+						</legend>
+						<span class="help-block">{{Lancées quand aucune lecture n'a réussi depuis le délai réglé dans la configuration du plugin. Un message est de toute façon ajouté au centre de messages. Variables utilisables : #logement# et #derniere_synchro#.}}</span>
+						<div id="div_actionSyncAlert" class="col-xs-12"></div>
 					</fieldset>
 				</form>
 			</div>
@@ -228,6 +251,7 @@ $eqLogics = eqLogic::byType($plugin->getId());
 						</tbody>
 					</table>
 				</div>
+				<?php if ($devMode) { ?>
 				<legend><i class="fas fa-flask"></i> {{Calendrier de démonstration}}</legend>
 				<div class="alert alert-info">
 					{{Crée le fichier data/demo.ics avec un faux séjour. Saisissez ensuite demo.ics dans « Adresses iCal » et sauvegardez : la préparation part aussitôt, puis l'arrivée et le départ aux heures indiquées.}}
@@ -238,6 +262,7 @@ $eqLogics = eqLogic::byType($plugin->getId());
 					<input type="number" min="1" class="form-control input-sm" id="in_locsaisonDemoDuration" value="10" style="width:80px;"> <label>{{min}}</label>
 					<a class="btn btn-sm btn-default" id="bt_locsaisonDemo"><i class="fas fa-magic"></i> {{Générer demo.ics}}</a>
 				</form>
+				<?php } ?>
 			</div>
 
 			<div role="tabpanel" class="tab-pane" id="commandtab">
@@ -257,6 +282,61 @@ $eqLogics = eqLogic::byType($plugin->getId());
 						<tbody>
 						</tbody>
 					</table>
+				</div>
+			</div>
+
+			<div role="tabpanel" class="tab-pane" id="helptab">
+				<br>
+				<div class="col-lg-6">
+					<legend><i class="fas fa-shoe-prints"></i> {{Mise en route}}</legend>
+					<ol>
+						<li>{{Onglet Logement : collez le lien d'export du calendrier, puis cliquez sur « Tester les liens ». Vos réservations doivent apparaître.}}</li>
+						<li>{{Réglez l'heure d'arrivée, l'heure de départ et le délai de préparation.}}</li>
+						<li>{{Onglet Actions : ajoutez ce que Jeedom doit faire avant l'arrivée, à l'arrivée et au départ.}}</li>
+						<li>{{Cliquez sur « Tester ces actions » pour vérifier chaque liste sans attendre une réservation.}}</li>
+						<li>{{Sauvegardez. L'onglet Séjours montre ensuite ce que le plugin a prévu.}}</li>
+					</ol>
+
+					<legend><i class="fas fa-link"></i> {{Où trouver le lien du calendrier}}</legend>
+					<p><strong>Airbnb</strong></p>
+					<ol>
+						<li>{{Ouvrez le calendrier de l'annonce en mode hôte.}}</li>
+						<li>{{Allez dans les réglages de disponibilité.}}</li>
+						<li>{{Dans la partie consacrée à la synchronisation des calendriers, choisissez d'exporter le calendrier.}}</li>
+						<li>{{Copiez le lien proposé : il se termine par .ics suivi d'une clé.}}</li>
+					</ol>
+					<p><strong>Booking.com</strong></p>
+					<ol>
+						<li>{{Dans l'extranet, ouvrez le calendrier (menu Tarifs et disponibilités, ou Calendrier et tarifs selon la version).}}</li>
+						<li>{{Cliquez sur « Synchroniser les calendriers », puis sur l'export du calendrier.}}</li>
+						<li>{{Copiez le lien proposé.}}</li>
+					</ol>
+					<p>{{Les intitulés de ces sites changent parfois : cherchez les mots « synchroniser » et « exporter » dans la page du calendrier. Ce lien donne accès à vos réservations, ne le partagez pas.}}</p>
+				</div>
+				<div class="col-lg-6">
+					<legend><i class="fas fa-lightbulb"></i> {{Exemples d'actions}}</legend>
+					<p><strong>{{Chauffage}}</strong></p>
+					<ul>
+						<li>{{Avant l'arrivée : la commande « Confort » de votre thermostat ou « On » de votre radiateur.}}</li>
+						<li>{{Au départ : la commande « Eco » ou « Off ».}}</li>
+					</ul>
+					<p><strong>{{Prévenir la personne chargée du ménage}}</strong></p>
+					<ul>
+						<li>{{Au départ : une commande de notification (SMS, Telegram, application mobile...) avec le message}} <code>Ménage à faire : #logement#, départ #depart#</code></li>
+					</ul>
+					<p><strong>{{Lancer un scénario}}</strong></p>
+					<ul>
+						<li>{{Dans n'importe quelle liste : le mot-clé}} <code>scenario</code>{{, puis choisissez le scénario et l'action « Lancer ».}}</li>
+					</ul>
+					<p><strong>{{Garder une trace}}</strong></p>
+					<ul>
+						<li>{{Le mot-clé}} <code>message</code> {{écrit dans le centre de messages de Jeedom, pratique pour un premier essai :}} <code>Arrivée #logement# le #arrivee# (#nuits# nuits)</code></li>
+					</ul>
+
+					<legend><i class="fas fa-question"></i> {{Questions fréquentes}}</legend>
+					<p><strong>{{Des jours bloqués apparaissent comme des séjours.}}</strong> {{Ajoutez leur titre dans « Libellés à ignorer », séparé par un point-virgule. Booking donne le même titre aux réservations et aux jours fermés : ils ne peuvent pas être distingués.}}</p>
+					<p><strong>{{Une action est partie avec une minute de retard.}}</strong> {{C'est normal : l'état des séjours est réévalué une fois par minute.}}</p>
+					<p><strong>{{Le calendrier n'est plus lu.}}</strong> {{Cliquez sur « Tester les liens » : le message indique si le lien est refusé, si le site est injoignable ou si l'adresse n'est pas un calendrier.}}</p>
 				</div>
 			</div>
 
