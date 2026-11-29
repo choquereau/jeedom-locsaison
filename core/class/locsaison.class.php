@@ -209,7 +209,7 @@ class locsaison extends eqLogic {
 				$report['events'] = locsaisonIcal::parse(self::download($source), $_timezone);
 			} catch (Exception $e) {
 				$report['ok'] = false;
-				$report['error'] = $e->getMessage();
+				$report['error'] = ($e->getCode() == locsaisonIcal::ERROR_NOT_ICAL) ? __('l\'adresse ne renvoie pas un calendrier iCal (est-ce bien le lien d\'export ?)', __FILE__) : $e->getMessage();
 			}
 			$reports[] = $report;
 		}
