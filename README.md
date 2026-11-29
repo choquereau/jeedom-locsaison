@@ -39,11 +39,11 @@ puis ouvrir <http://localhost:40080> et changer le mot de passe.
 
 ### 3. Activer et essayer
 
-1. Plugins → Gestion des plugins → Location saisonnière → Activer.
+1. Plugins → Gestion des plugins → Location saisonnière → Activer, et cocher « Mode développeur » dans sa configuration.
 2. Plugins → Organisation → Location saisonnière → Ajouter un logement.
 3. Onglet Séjours : « Générer demo.ics » (arrivée dans 10 min par exemple).
-4. Onglet Logement : saisir `demo.ics` dans « Adresses iCal ».
-5. Onglet Actions : ajouter une action par section (une notification, ou le mot-clé `variable`).
+4. Onglet Logement : saisir `demo.ics` dans « Adresses iCal », puis « Tester les liens ».
+5. Onglet Actions : ajouter une action par liste (une notification, ou le mot-clé `message`), puis « Tester ces actions ».
 6. Sauvegarder. La préparation part aussitôt, l'arrivée et le départ suivent aux heures affichées dans l'onglet Séjours.
 
 Les messages du plugin sont dans Analyse → Logs → `locsaison` (passer le niveau de log du plugin à Info ou Debug).
@@ -56,7 +56,7 @@ docker exec -u www-data jeedom-locsaison-test php /var/www/html/plugins/locsaiso
 ```
 
 - `run.php` vérifie la lecture iCal et la logique des séjours, sans Jeedom (il tourne aussi en local : `php tests/run.php`).
-- `integration.php` crée un logement temporaire dans Jeedom, vérifie les commandes et les trois déclenchements, puis le supprime. Il dure environ deux minutes.
+- `integration.php` crée un logement temporaire dans Jeedom, vérifie les commandes, les déclenchements, le test des liens et des actions, la tuile et l'alerte de calendrier non lu, puis le supprime. Il dure environ deux minutes.
 
 ## Installer sur une box (Luna...)
 
@@ -80,5 +80,6 @@ Autre possibilité : source « Fichier » avec une archive nommée `locsaison.zi
 | `core/class/locsaisonEngine.class.php` | Séjours, phases et événements à déclencher (sans dépendance à Jeedom) |
 | `core/class/locsaison.class.php` | Équipement Jeedom : synchronisation, commandes, exécution des actions |
 | `core/ajax/locsaison.ajax.php` | Appels de la page du plugin |
+| `core/template/` | Tuile du dashboard et de la version mobile |
 | `desktop/` | Page de configuration |
 | `tests/` | Tests et environnement Docker |

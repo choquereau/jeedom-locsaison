@@ -4,7 +4,7 @@ class locsaisonIcal {
 
 	public static function parse($_content, $_timezone) {
 		if (!is_string($_content) || stripos($_content, 'BEGIN:VCALENDAR') === false) {
-			throw new Exception('Le contenu reçu n\'est pas un calendrier iCal');
+			throw new Exception('l\'adresse ne renvoie pas un calendrier iCal (est-ce bien le lien d\'export ?)');
 		}
 		$tz = new DateTimeZone($_timezone);
 		$events = array();

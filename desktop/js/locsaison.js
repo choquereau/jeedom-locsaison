@@ -1,4 +1,4 @@
-var locsaisonActionTypes = ['actionPreArrival', 'actionArrival', 'actionDeparture']
+var locsaisonActionTypes = ['actionPreArrival', 'actionArrival', 'actionDeparture', 'actionSyncAlert']
 var locsaisonAjaxUrl = 'plugins/locsaison/core/ajax/locsaison.ajax.php'
 
 $('#table_cmd').sortable({
@@ -14,7 +14,7 @@ function locsaisonAlert(_message, _level) {
   $('#div_alert').showAlert({ message: _message, level: _level })
 }
 
-function locsaisonAjax(_data, _success) {
+function locsaisonAjax(_data, _success, _failure) {
   $.ajax({
     type: 'POST',
     url: locsaisonAjaxUrl,
@@ -23,10 +23,16 @@ function locsaisonAjax(_data, _success) {
     global: false,
     error: function (request, status, error) {
       locsaisonAlert(error || status, 'danger')
+      if (typeof _failure == 'function') {
+        _failure()
+      }
     },
     success: function (data) {
       if (data.state != 'ok') {
         locsaisonAlert(data.result, 'danger')
+        if (typeof _failure == 'function') {
+          _failure()
+        }
         return
       }
       _success(data.result)
@@ -167,27 +173,99 @@ function printEqLogic(_eqLogic) {
   }
   $('#table_locsaisonStays tbody').empty()
   $('#span_locsaisonSync').empty()
+  $('#div_locsaisonSourceTest').empty()
   if (is_numeric(_eqLogic.id)) {
     locsaisonAjax({ action: 'stays', id: _eqLogic.id }, locsaisonPrintStays)
   }
 }
 
-function locsaisonPrintStays(_result) {
-  var tbody = $('#table_locsaisonStays tbody').empty()
+function locsaisonStayRows(_stays, _tbody) {
   var columns = ['preparation', 'checkin', 'checkout', 'nights', 'summary', 'code', 'status']
-  for (var i in _result.stays) {
+  for (var i in _stays) {
     var tr = $('<tr>')
     for (var j in columns) {
-      tr.append($('<td>').text(_result.stays[i][columns[j]]))
+      tr.append($('<td>').text(_stays[i][columns[j]]))
     }
-    tbody.append(tr)
+    _tbody.append(tr)
   }
-  if (_result.stays.length == 0) {
-    tbody.append($('<tr>').append($('<td colspan="7" class="text-center">').text('{{Aucun séjour connu}}')))
+  if (_stays.length == 0) {
+    _tbody.append($('<tr>').append($('<td colspan="7" class="text-center">').text('{{Aucun séjour à venir}}')))
   }
+}
+
+function locsaisonPrintStays(_result) {
+  locsaisonStayRows(_result.stays, $('#table_locsaisonStays tbody').empty())
   var label = (_result.syncOk == 1) ? '{{Dernière synchronisation réussie}}' : '{{Synchronisation en échec ou jamais faite}}'
   $('#span_locsaisonSync').text(label + (_result.lastSync ? ' : ' + _result.lastSync : ''))
 }
+
+function locsaisonPrintSourceTest(_result) {
+  var div = $('#div_locsaisonSourceTest').empty()
+  for (var i in _result.sources) {
+    var source = _result.sources[i]
+    var line = $('<div>').addClass('alert').addClass(source.ok ? 'alert-success' : 'alert-danger').css({ padding: '6px 10px', margin: '4px 0' })
+    var text = source.label + ' : '
+    if (source.ok) {
+      text += source.events + ' {{événement(s) lu(s)}}'
+      if (source.ignored > 0) {
+        text += ', {{dont}} ' + source.ignored + ' {{ignoré(s) (jours bloqués)}}'
+      }
+    } else {
+      text += source.error
+    }
+    div.append(line.text(text))
+  }
+  if (!_result.ok) {
+    return
+  }
+  var table = $('<table class="table table-bordered table-condensed">')
+  table.append('<thead><tr><th>{{Préparation}}</th><th>{{Arrivée}}</th><th>{{Départ}}</th><th>{{Nuits}}</th><th>{{Réservation}}</th><th>{{Code}}</th><th>{{État}}</th></tr></thead>')
+  var tbody = $('<tbody>')
+  locsaisonStayRows(_result.stays, tbody)
+  div.append($('<div class="table-responsive">').append(table.append(tbody)))
+}
+
+$('#bt_locsaisonTestSources').off('click').on('click', function () {
+  $('#div_locsaisonSourceTest').empty().append($('<div>').text('{{Lecture en cours...}}'))
+  locsaisonAjax({
+    action: 'testSources',
+    sources: $('.eqLogicAttr[data-l2key=icalUrls]').value(),
+    checkinTime: $('.eqLogicAttr[data-l2key=checkinTime]').value(),
+    checkoutTime: $('.eqLogicAttr[data-l2key=checkoutTime]').value(),
+    preArrivalHours: $('.eqLogicAttr[data-l2key=preArrivalHours]').value(),
+    ignoreKeywords: $('.eqLogicAttr[data-l2key=ignoreKeywords]').value()
+  }, locsaisonPrintSourceTest, function () {
+    $('#div_locsaisonSourceTest').empty()
+  })
+})
+
+$('.bt_locsaisonTestActions').off('click').on('click', function () {
+  var id = $('.eqLogicAttr[data-l1key=id]').value()
+  if (!is_numeric(id)) {
+    locsaisonAlert('{{Sauvegardez le logement avant de tester ses actions}}', 'warning')
+    return
+  }
+  var type = $(this).attr('data-type')
+  var actions = $('#div_' + type + ' .' + type).getValues('.expressionAttr')
+  if (actions.length == 0) {
+    locsaisonAlert('{{Aucune action dans cette liste}}', 'warning')
+    return
+  }
+  locsaisonAjax({
+    action: 'testActions',
+    id: id,
+    type: $(this).attr('data-test'),
+    actions: JSON.stringify(actions)
+  }, function (result) {
+    if (result.errors.length > 0) {
+      locsaisonAlert('{{Erreur}} : ' + result.errors.join(' / '), 'danger')
+      return
+    }
+    var message = result.executed + ' {{action(s) lancée(s)}}'
+    message += result.fictitious ? ' {{avec une réservation d\'exemple}}' : ' {{avec le séjour}} ' + result.stay
+    locsaisonAlert(message, 'success')
+  })
+})
 
 $('#bt_locsaisonSync').off('click').on('click', function () {
   var id = $('.eqLogicAttr[data-l1key=id]').value()

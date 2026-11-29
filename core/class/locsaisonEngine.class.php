@@ -236,7 +236,7 @@ class locsaisonEngine {
 		return $_stay;
 	}
 
-	private static function isIgnored($_summary, array $_keywords) {
+	public static function isIgnored($_summary, array $_keywords) {
 		foreach ($_keywords as $keyword) {
 			if ($keyword !== '' && stripos($_summary, $keyword) !== false) {
 				return true;
