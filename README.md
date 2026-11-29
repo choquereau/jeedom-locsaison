@@ -19,6 +19,8 @@ docker logs -f jeedom-locsaison-test
 
 La première installation prend quelques minutes : attendre la ligne `All init complete`.
 
+L'image utilisée est `jeedom/jeedom:4.6-http-bookworm` : malgré son nom, c'est elle qui embarque MariaDB. L'image `latest` n'en contient pas et s'arrête sur « Jeedom not configure, no common.config.php found ».
+
 Jeedom n'écoute que sur `127.0.0.1:40080`, car le compte initial est `admin` / `admin`. Pour y accéder depuis votre poste :
 
 ```bash
